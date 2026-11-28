@@ -23,6 +23,9 @@ export function useDiscovery() {
   const loadContext = useCallback(async (activeTraceReason?: string) => {
     setLoading(true);
     setError(null);
+    // A manual context refresh cannot certify the previous run against revised sources.
+    // The post-discovery refresh explicitly passes its reason and retains that run.
+    if (activeTraceReason === undefined) setPipelineTrace(null);
     try {
       const res: any = await invokeWithTimeout('getDiscoveryContext');
       if (res && res.issue) {
@@ -105,6 +108,9 @@ export function useDiscovery() {
   const triggerDiscovery = useCallback(async () => {
     if (!context?.issueKey) return;
     setLoading(true);
+    setError(null);
+    setPipelineTrace(null);
+    setGraphStatus('Pending');
     try {
       let traceResult: any = await invokeWithTimeout('runDiscovery', { issueId: context.issueKey, retry: pipelineTrace?.status === 'UNKNOWN' });
       const deadline = Date.now() + 210000;
@@ -120,7 +126,7 @@ export function useDiscovery() {
           setError(traceResult.reason);
         }
       }
-      await loadContext(traceResult?.reason);
+      await loadContext(traceResult?.reason || 'Discovery completed; inspect the returned evidence before review.');
       if (traceResult?.status === 'UNKNOWN' && traceResult.reason) setError(traceResult.reason);
       setGraphStatus(traceResult?.linkedPageCount > 0 ? 'Verified' : traceResult?.stepReached === 'CONTEXT' ? 'Failed' : 'Pending');
     } catch (err: any) {

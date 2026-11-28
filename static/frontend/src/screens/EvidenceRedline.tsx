@@ -60,17 +60,20 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
 
   const handleDismiss = async () => {
     if (!dismissReason.trim()) return;
+    setConfirmError(null);
     setIsProcessing(true);
     try {
       await dismissCandidate(changeIntentId, dismissReason.trim());
       setDismissModalOpen(false);
       onBack();
+    } catch (err: any) {
+      setConfirmError(err?.message || 'Failed to dismiss the relationship. Your reason has been preserved; try again.');
     } finally {
       setIsProcessing(false);
     }
   };
 
-  if (loading) {
+  if (loading && !isProcessing) {
     return (
       <div className="evidence-redline-view">
         <div className="redline-top-action-bar">
@@ -165,7 +168,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
           </div>
 
           <div className="source-quote-container">
-            <span className="quote-label">VERBATIM QUOTE FROM TICKET DESCRIPTION:</span>
+            <span className="quote-label">VERBATIM QUOTE FROM JIRA WORK REQUEST:</span>
             <blockquote className="source-quote-text">
               “{proposed.text}”
             </blockquote>
@@ -321,7 +324,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
             Confirm Operating Assumption Relationship
           </h3>
           <p className="stamp-description">
-            Confirming this candidate asserts that the planned {candidate.changedAttribute || 'condition'} modification in {candidate.zone || 'the zone'}
+            Confirming this candidate asserts that the planned {candidate.changedAttribute || 'condition'} modification in {candidate.zone || 'the zone'}{' '}
             intersects the declared operating conditions of {candidate.deployment || 'the deployment'}. This generates an evidence coverage
             evaluation and review package.
           </p>
@@ -373,6 +376,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               <button
                 className="modal-close-btn"
                 aria-label="Close dismissal dialog"
+                disabled={isProcessing}
                 onClick={() => setDismissModalOpen(false)}
               >
                 ✕
@@ -388,8 +392,10 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               rows={3}
               placeholder="e.g. Facilities work applies exclusively to overhead ducting."
               value={dismissReason}
+              disabled={isProcessing}
               onChange={(e) => setDismissReason(e.target.value)}
             />
+            {confirmError && <p role="alert">{confirmError}</p>}
             <div className="modal-actions">
               <button
                 className="btn btn-outline-subtle"

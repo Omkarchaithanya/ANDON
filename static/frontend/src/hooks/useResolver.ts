@@ -4,13 +4,13 @@ import { invoke } from '@forge/bridge';
 export const RESOLVER_TIMEOUT_MS = 24000;
 
 /**
- * Executes a Forge backend resolver call wrapped in a strict 15s timeout race.
+ * Executes a Forge backend resolver call with a bounded client-side timeout.
  */
 export async function invokeWithTimeout<T>(resolverName: string, payload?: any): Promise<T> {
   let timerId: any;
   const timeoutPromise = new Promise<never>((_, reject) => {
     timerId = setTimeout(() => {
-      reject(new Error(`Resolver "${resolverName}" exceeded ${RESOLVER_TIMEOUT_MS}ms platform SLA timeout.`));
+      reject(new Error(`Resolver "${resolverName}" did not respond within ${RESOLVER_TIMEOUT_MS / 1000} seconds. Check its outcome before retrying a write.`));
     }, RESOLVER_TIMEOUT_MS);
   });
 
@@ -49,7 +49,7 @@ export function useResolver<T>(resolverName: string): UseResolverResult<T> {
         setData(response);
         return response as T;
       } catch (err: any) {
-        const message = err?.message || typeof err === 'string' ? err : 'Unknown resolver error';
+        const message = err?.message || (typeof err === 'string' ? err : 'Unknown resolver error');
         setError(message);
         throw err;
       } finally {

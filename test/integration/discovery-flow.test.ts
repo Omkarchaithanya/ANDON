@@ -10,6 +10,12 @@ jest.mock('../../src/services/teamwork-graph.service');
 jest.mock('../../src/services/confluence.service');
 jest.mock('../../src/services/config.service');
 jest.mock('../../src/db/repository');
+// These tests provide prepared extraction; importing the real LLM service can
+// initialize Forge runtime through another auto-mocked dependency in serial runs.
+jest.mock('../../src/services/llm.service', () => ({
+  extractChangeAttributes: jest.fn(),
+  resolveActiveModel: jest.fn(),
+}));
 jest.mock('@forge/llm', () => ({ chat: jest.fn(), list: jest.fn() }));
 const summary = 'Apply high-gloss clear finish in North Bay tomorrow';
 let prepared: any;
