@@ -84,6 +84,8 @@ export interface ChangeIntent {
   currentValue: string;
   /** Proposed new value of the attribute. */
   proposedValue: string;
+  /** Deterministic coverage verdict recomputed from the stored baseline, if available. */
+  coverageResult?: string | null;
   /** Source document reference. */
   sourceReference: string;
   /** Span extraction verification state (0 or 1). */

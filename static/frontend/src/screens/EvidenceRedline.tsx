@@ -95,6 +95,30 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
     );
   }
 
+  if (changeIntentId && error && !redlineData) {
+    return (
+      <div className="evidence-redline-view">
+        <div className="empty-state-card andon-card" role="alert">
+          <div className="empty-state-glyph">⚠️</div>
+          <h3 className="empty-state-title">Evidence could not be loaded</h3>
+          <p className="empty-state-text">{String((error as any)?.message || error)}</p>
+          <div style={{ display: 'flex', gap: '8px', justifyContent: 'center' }}>
+            <button className="btn btn-primary" onClick={() => loadRedline(changeIntentId)}>↻ Retry</button>
+            <button className="btn btn-outline-subtle" onClick={onBack}>← Back to overview</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (changeIntentId && !redlineData && !error) {
+    return (
+      <div className="evidence-redline-view">
+        <div className="andon-card" style={{ marginTop: '20px', textAlign: 'center', padding: '40px' }}>
+          <p className="empty-state-text">Loading evidence redline from platform...</p>
+        </div>
+      </div>
+    );
+  }
   if (!changeIntentId || !redlineData || !redlineData.changeIntent) {
     return (
       <div className="evidence-redline-view">

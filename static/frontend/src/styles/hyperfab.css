@@ -470,3 +470,11 @@ button.hf-kpi { cursor: pointer; } button.hf-kpi:hover { background: var(--hf-ti
   .hf-rail__window, .hf-ring__bar { transition: none; }
 }
 .hf-boot { display: flex; align-items: center; gap: 10px; padding: 28px; color: var(--hf-dim); font-size: 13px; }
+
+/* Selection outline follows the device status so a coverage gap is never drawn in "covered" green. */
+.hf-pad--crit.is-selected .hf-pad__base { stroke: #f2683c; fill: #2a1712; }
+.hf-pad--warn.is-selected .hf-pad__base { stroke: #f5b83d; fill: #2a2312; }
+.hf-pad--unknown.is-selected .hf-pad__base { stroke: #8b9a95; fill: #1a2220; }
+.hf-pad--idle.is-selected .hf-pad__base { stroke: #7fd6c2; }
+.hf-pad--crit.is-selected .hf-chip > rect:first-child { stroke: #f2683c; }
+.hf-pad--warn.is-selected .hf-chip > rect:first-child { stroke: #f5b83d; }

@@ -55,6 +55,10 @@ export interface CurrentUser {
 const REVIEWER_POLICY_PROPERTY_KEY = 'REVIEWER_POLICY';
 
 /** Default policy when no configuration exists: fail closed. */
+/** Attempts for the /myself lookup (transient platform failures are retried). */
+const MYSELF_MAX_ATTEMPTS = 3;
+const MYSELF_RETRY_BASE_MS = 250;
+const delay = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const DEFAULT_REVIEWER_POLICY: ReviewerPolicy = {
   mode: 'configured_list',
   allowed_account_ids: [],
@@ -75,11 +79,26 @@ const DEFAULT_REVIEWER_POLICY: ReviewerPolicy = {
  * @throws {ExternalApiError} If the Atlassian API call fails.
  */
 export async function getCurrentUser(): Promise<CurrentUser> {
+  // The Forge runtime occasionally returns transient 502/UPSTREAM_FAILURE
+  // errors for the /myself lookup. Retry those a few times before failing so a
+  // platform hiccup is not reported to reviewers as an authorization failure.
   let response: any;
-  try {
-    response = await api.asUser().requestJira(route`/rest/api/3/myself`);
-  } catch (err: unknown) {
-    const message = err instanceof Error ? err.message : String(err);
+  let lastError: unknown;
+  for (let attempt = 0; attempt < MYSELF_MAX_ATTEMPTS; attempt++) {
+    if (attempt > 0) await delay(MYSELF_RETRY_BASE_MS * attempt);
+    try {
+      response = await api.asUser().requestJira(route`/rest/api/3/myself`);
+      lastError = undefined;
+    } catch (err: unknown) {
+      lastError = err;
+      response = undefined;
+      continue;
+    }
+    if (response && typeof response.status === 'number' && response.status >= 500) continue;
+    break;
+  }
+  if (!response) {
+    const message = lastError instanceof Error ? lastError.message : String(lastError);
     throw new AuthorizationError(
       `Failed to get current user — this may be an event handler without user context: ${message}`
     );

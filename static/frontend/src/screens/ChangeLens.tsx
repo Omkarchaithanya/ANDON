@@ -15,6 +15,10 @@ import { candidateTone, coverageTone, pad2, quotedShare, Tone, TONE_LABEL, worst
 const keyOf = (deployment?: string, zone?: string) => `${zone || 'Unassigned zone'}/${deployment || 'Unknown deployment'}`;
 const statusTone = (s: string): Tone => (s === 'Verified' ? 'ok' : s === 'Failed' ? 'crit' : 'unknown');
 
+/** Allow condition tokens like high_gloss_clear_finish to wrap at underscores, not mid-word. */
+const wrapToken = (value?: string): React.ReactNode =>
+  value ? value.split('_').map((part, i, all) => (i < all.length - 1 ? <React.Fragment key={i}>{part}_<wbr /></React.Fragment> : <React.Fragment key={i}>{part}</React.Fragment>)) : value;
+
 export const ChangeLens: React.FC<{ onSelectCandidate: (id: string) => void; onOpenRegistry?: () => void }> = ({ onSelectCandidate, onOpenRegistry }) => {
   const { context, candidates, pipelineTrace, registeredZones, loading, error, jiraStatus, confluenceStatus, graphStatus, loadContext, triggerDiscovery } = useDiscovery();
   const [selectedId, setSelectedId] = useState('');
@@ -23,15 +27,18 @@ export const ChangeLens: React.FC<{ onSelectCandidate: (id: string) => void; onO
   const candidate = candidates.find(item => item.id === selectedId) || candidates[0];
   // Never attribute the latest run's evidence to a different selected candidate.
   const trace = pipelineTrace && (!candidate || pipelineTrace.changeIntentId === candidate.id) ? pipelineTrace : null;
-  const verdict = error ? 'UNAVAILABLE' : candidate?.status === 'STALE' ? 'STALE' : trace?.coverageResult?.toUpperCase() || 'UNKNOWN';
-  const verdictTone: Tone = error ? 'crit' : verdict === 'STALE' ? 'warn' : coverageTone(trace?.coverageResult) || 'unknown';
+  const verdict = error ? 'UNAVAILABLE' : candidate?.status === 'STALE' ? 'STALE' : (trace?.coverageResult || candidate?.coverageResult)?.toUpperCase() || 'UNKNOWN';
+  const verdictTone: Tone = error ? 'crit' : verdict === 'STALE' ? 'warn' : coverageTone(trace?.coverageResult || candidate?.coverageResult) || 'unknown';
   const deployment = candidate?.deploymentIdentifier || candidate?.deployment;
   const zone = candidate?.zoneName || candidate?.zone;
   const registryReady = !loading && !error && confluenceStatus === 'Verified';
 
   const toneForCandidate = (id: string, status: string): Tone => {
     const fromTrace = pipelineTrace?.changeIntentId === id ? coverageTone(pipelineTrace.coverageResult) : null;
-    return fromTrace || candidateTone(status);
+    const stored = candidates.find(c => c.id === id)?.coverageResult;
+    // Stale or dismissed candidates keep their lifecycle tone; open ones show the verdict.
+    const fromStored = stored && status !== 'STALE' && status !== 'DISMISSED' ? coverageTone(stored) : null;
+    return fromTrace || fromStored || candidateTone(status);
   };
 
   /* Registry rows plus any candidate deployments the registry did not return. */
@@ -148,9 +155,9 @@ export const ChangeLens: React.FC<{ onSelectCandidate: (id: string) => void; onO
           <div className="hf-subpanel"><h3><span className="hf-plus">+</span>Work request</h3><p>{context?.plannedWorkSummary || 'Waiting for Jira context'}</p></div>
           <div className="hf-subpanel"><h3><span className="hf-plus">+</span>Condition change</h3>
             <div className="hf-fields">
-              <label>Attribute<span>{candidate?.changedAttribute || 'Not extracted'}</span></label>
-              <label>Baseline<span>{candidate?.currentValue || 'Not recorded'}</span></label>
-              <label className="is-proposed">Proposed<span>{candidate?.proposedValue || 'Not extracted'}</span></label>
+              <label>Attribute<span>{wrapToken(candidate?.changedAttribute) || 'Not extracted'}</span></label>
+              <label>Baseline<span>{wrapToken(candidate?.currentValue) || 'Not recorded'}</span></label>
+              <label className="is-proposed">Proposed<span>{wrapToken(candidate?.proposedValue) || 'Not extracted'}</span></label>
             </div>
           </div>
           <div className="hf-subpanel"><p className="hf-muted">{error ? 'Restore the evidence connection to continue.' : trace?.reason || candidate?.pipelineReason || 'Run a change check to compare this request with its commissioning evidence.'}</p>

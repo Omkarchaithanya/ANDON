@@ -11,6 +11,7 @@ import { createJob, readJob } from '../db/discovery-jobs';
 import { createHash, randomUUID } from 'crypto';
 import { Queue } from '@forge/events';
 import { DiscoveryStatus } from '../models/enums';
+import * as comparison from '../services/scope-comparison.service';
 
 function issueReference(payload: any, context: any): string {
   const id = context?.extension?.issue?.id || context?.extension?.issue?.key || payload?.issueId || payload?.issueKey;
@@ -36,7 +37,15 @@ export async function handleGetDiscoveryContext(payload: any, context: any): Pro
       const evidence = access.selectCurrentEvidence(await repository.getEvidenceRevisionsByDeploymentId(deployment.id));
       await access.requireEvidence(evidence, user.accountId);
       const condition = (evidence.declared_scope as any)?.conditions?.find((c: any) => c.attribute_name === intent.proposed_attribute);
-      changeIntents.push({ ...intent, deploymentId: deployment.id, zoneName: zone?.name, zone_name: zone?.name,
+      // Recompute the deterministic coverage verdict from the stored baseline so a
+      // reloaded panel shows the same GAP/COVERED result as the run that created it.
+      let coverageResult: string | null = null;
+      try {
+        if (intent.proposed_attribute && (evidence.declared_scope as any)?.conditions?.length) {
+          coverageResult = comparison.evaluateCoverage({ attribute_name: intent.proposed_attribute, proposed_value: intent.proposed_value || '' }, evidence.declared_scope as any).result;
+        }
+      } catch { coverageResult = null; }
+      changeIntents.push({ ...intent, coverageResult, deploymentId: deployment.id, zoneName: zone?.name, zone_name: zone?.name,
         deploymentIdentifier: deployment.deployment_identifier, deployment_identifier: deployment.deployment_identifier,
         currentValue: condition?.declared_value ?? condition?.attribute_value ?? null });
     } catch { /* A restricted or ambiguous candidate must not be disclosed. */ }

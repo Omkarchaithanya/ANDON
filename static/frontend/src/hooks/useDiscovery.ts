@@ -69,6 +69,7 @@ export function useDiscovery() {
             discoveredAt: ci.created_at || '',
             dismissalReason: ci.dismissal_reason,
             pipelineReason: reasonSentence,
+            coverageResult: ci.coverageResult || null,
           };
         });
 
