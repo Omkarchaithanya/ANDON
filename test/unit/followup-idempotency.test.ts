@@ -1,105 +1,74 @@
 import { handleApproveFollowup } from '../../src/resolvers/mutation.resolver';
 import * as repository from '../../src/db/repository';
-import * as authService from '../../src/services/authorization.service';
-import * as jiraService from '../../src/services/jira.service';
-import * as stalenessService from '../../src/services/staleness.service';
-import { FollowupCreationStatus, ReviewStatus } from '../../src/models/enums';
-
+import * as auth from '../../src/services/authorization.service';
+import * as confluence from '../../src/services/confluence.service';
+import * as staleness from '../../src/services/staleness.service';
+import * as jira from '../../src/services/jira.service';
+import * as config from '../../src/services/config.service';
+import { reviewFixture, configureReviewMocks } from '../fixtures/review-workflow';
 jest.mock('../../src/db/repository');
 jest.mock('../../src/services/authorization.service');
-jest.mock('../../src/services/jira.service');
+jest.mock('../../src/services/confluence.service');
 jest.mock('../../src/services/staleness.service');
-
-describe('Follow-up Creation Idempotency & Call Count Guarantee', () => {
-  beforeEach(() => {
-    jest.clearAllMocks();
-
-    (authService.getCurrentUser as jest.Mock).mockResolvedValue({
-      accountId: 'reviewer-eng-1',
-      displayName: 'Lead Engineer',
-    });
-    (authService.canApproveFollowup as jest.Mock).mockResolvedValue(true);
-    (stalenessService.checkSourceStaleness as jest.Mock).mockResolvedValue({ isStale: false });
+jest.mock('../../src/services/jira.service');
+jest.mock('../../src/services/config.service');
+let f: ReturnType<typeof reviewFixture>;
+const payload = { reviewDecisionId: 'review', targetProjectKey: 'ENG', description: 'private excerpt', summary: 'private title' };
+beforeEach(() => {
+  jest.resetAllMocks(); f = reviewFixture(); f.intent.discovery_status = 'confirmed';
+  configureReviewMocks(repository, auth, confluence, staleness, f);
+  (config.getValidatedConfig as jest.Mock).mockResolvedValue({ defaultFollowupProjectKey: 'ENG' });
+  (jira.getTaskIssueTypeId as jest.Mock).mockResolvedValue('task-id');
+  (jira.createIssue as jest.Mock).mockResolvedValue({ id: 'external-id', key: 'ENG-2' });
+  (jira.findIssuesByLabel as jest.Mock).mockResolvedValue([]);
+  (repository.setFollowupPendingWithKey as jest.Mock).mockImplementation(async () => {
+    if (f.review.followup_creation_status !== 'not_started') return false;
+    f.review.followup_creation_status = 'pending'; return true;
   });
-
-  it('short-circuits and calls jiraService.createIssue ZERO times when follow-up was already created', async () => {
-    (repository.getReviewDecisionById as jest.Mock).mockResolvedValue({
-      id: 'rev-dec-100',
-      change_intent_id: 'intent-100',
-      deployment_id: 'dep-100',
-      review_status: ReviewStatus.CONFIRMED_GAP,
-    });
-
-    // Existing follow-up found with status CREATED
-    (repository.getFollowupByIdempotencyKey as jest.Mock).mockResolvedValue({
-      id: 'rev-dec-100',
-      followup_creation_status: FollowupCreationStatus.CREATED,
-      followup_jira_issue_key: 'ENG-9988',
-      followup_jira_issue_id: '12345',
-    });
-
-    const result = await handleApproveFollowup(
-      {
-        reviewDecisionId: 'rev-dec-100',
-        targetProjectKey: 'ENG',
-        summary: 'Revalidate sensor baseline',
-        description: 'Testing requirement',
-      },
-      {}
-    );
-
-    expect(result.success).toBe(true);
-    expect(result.duplicate).toBe(true);
-    expect(result.issueKey).toBe('ENG-9988');
-
-    // Invariant: External mutation called 0 times on duplicate invocation
-    expect(jiraService.createIssue).toHaveBeenCalledTimes(0);
+  (repository.updateReviewDecisionFollowup as jest.Mock).mockImplementation(async (_id, issueId, issueKey) => {
+    Object.assign(f.review, { followup_creation_status: 'created', followup_jira_issue_id: issueId, followup_jira_issue_key: issueKey });
   });
-
-  it('persists idempotency key before calling createIssue exactly once on first approval', async () => {
-    (repository.getReviewDecisionById as jest.Mock).mockResolvedValue({
-      id: 'rev-dec-200',
-      change_intent_id: 'intent-200',
-      deployment_id: 'dep-200',
-      review_status: ReviewStatus.CONFIRMED_GAP,
-    });
-
-    (repository.getFollowupByIdempotencyKey as jest.Mock).mockResolvedValue(null);
-
-    (jiraService.createIssue as jest.Mock).mockResolvedValue({
-      id: 'new-issue-id',
-      key: 'ENG-5555',
-    });
-
-    const callOrder: string[] = [];
-
-    (repository.setFollowupPendingWithKey as jest.Mock).mockImplementation(() => {
-      callOrder.push('setFollowupPendingWithKey');
-      return Promise.resolve();
-    });
-
-    (jiraService.createIssue as jest.Mock).mockImplementation(() => {
-      callOrder.push('createIssue');
-      return Promise.resolve({ id: 'new-issue-id', key: 'ENG-5555' });
-    });
-
-    const result = await handleApproveFollowup(
-      {
-        reviewDecisionId: 'rev-dec-200',
-        targetProjectKey: 'ENG',
-        summary: 'Revalidate sensor baseline',
-        description: 'Testing requirement',
-      },
-      {}
-    );
-
-    expect(result.success).toBe(true);
-    expect(result.issueKey).toBe('ENG-5555');
-
-    // Invariant: external Jira mutation called exactly 1 time
-    expect(jiraService.createIssue).toHaveBeenCalledTimes(1);
-
-    // Invariant: idempotency key is persisted to DB BEFORE external API mutation is invoked
-    expect(callOrder).toEqual(['setFollowupPendingWithKey', 'createIssue']);
-  });
+  (repository.markFollowupUncertain as jest.Mock).mockImplementation(async () => { f.review.followup_creation_status = 'uncertain'; });
+});
+it('claims durably before one external mutation and sends no client excerpts', async () => {
+  await handleApproveFollowup(payload, {});
+  expect(jira.createIssue).toHaveBeenCalledTimes(1);
+  expect((repository.setFollowupPendingWithKey as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan((jira.createIssue as jest.Mock).mock.invocationCallOrder[0]);
+  expect((jira.createIssue as jest.Mock).mock.calls[0][0].description).not.toContain('private excerpt');
+});
+it('concurrent requests create at most one issue', async () => {
+  await Promise.allSettled([handleApproveFollowup(payload, {}), handleApproveFollowup(payload, {})]);
+  expect(jira.createIssue).toHaveBeenCalledTimes(1);
+});
+it('replaying CREATED returns existing issue without creating again', async () => {
+  Object.assign(f.review, { followup_creation_status: 'created', followup_jira_issue_id: 'external-id', followup_jira_issue_key: 'ENG-2' });
+  const result = await handleApproveFollowup(payload, {});
+  expect(result.duplicate).toBe(true); expect(jira.createIssue).not.toHaveBeenCalled();
+});
+it('does not re-create after an ambiguous timeout', async () => {
+  (jira.createIssue as jest.Mock).mockRejectedValueOnce(new Error('response lost'));
+  await expect(handleApproveFollowup(payload, {})).rejects.toThrow('response lost');
+  await expect(handleApproveFollowup(payload, {})).rejects.toThrow('uncertain');
+  expect(jira.createIssue).toHaveBeenCalledTimes(1);
+});
+it('reconciles a remotely accepted issue from its marker', async () => {
+  f.review.followup_creation_status = 'uncertain';
+  (jira.findIssuesByLabel as jest.Mock).mockResolvedValue([{ id: 'external-id', key: 'ENG-2' }]);
+  expect((await handleApproveFollowup(payload, {})).issueKey).toBe('ENG-2');
+  expect(jira.createIssue).not.toHaveBeenCalled();
+});
+it('audit failure cannot change created state to uncertain', async () => {
+  (repository.insertAuditLog as jest.Mock).mockRejectedValue(new Error('audit down'));
+  const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+  try { await handleApproveFollowup(payload, {}); expect(repository.markFollowupUncertain).not.toHaveBeenCalled(); } finally { spy.mockRestore(); }
+});
+it('rejects stale Jira at final approval', async () => {
+  (staleness.checkSourceStaleness as jest.Mock).mockResolvedValue({ isStale: true });
+  await expect(handleApproveFollowup(payload, {})).rejects.toThrow();
+  expect(jira.createIssue).not.toHaveBeenCalled();
+});
+it('cannot create work for a covered decision', async () => {
+  f.review.coverage_result = 'covered'; f.review.review_status = 'confirmed_covered';
+  await expect(handleApproveFollowup(payload, {})).rejects.toThrow('Only a current');
+  expect(jira.createIssue).not.toHaveBeenCalled();
 });

@@ -21,15 +21,16 @@ export const DecisionHistoryView: React.FC<DecisionHistoryViewProps> = ({ onBack
   const [decisions, setDecisions] = useState<DecisionRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
 
-  useEffect(() => {
-    async function loadHistory() {
+    async function loadHistory(offset = 0) {
       setLoading(true);
       setError(null);
       try {
-        const res: any = await invoke('getAssessmentHistory').catch(() => null);
+        const res: any = await invoke('getAssessmentHistory', { offset });
         if (res && Array.isArray(res.decisions)) {
-          setDecisions(res.decisions);
+          setDecisions(previous => offset ? [...previous, ...res.decisions.filter((row: DecisionRow) => !previous.some(p => p.id === row.id))] : res.decisions);
+          setNextOffset(res.nextOffset ?? null);
         } else if (Array.isArray(res)) {
           setDecisions(res);
         } else {
@@ -41,7 +42,8 @@ export const DecisionHistoryView: React.FC<DecisionHistoryViewProps> = ({ onBack
         setLoading(false);
       }
     }
-    loadHistory();
+  useEffect(() => {
+    void loadHistory();
   }, []);
 
   return (
@@ -51,9 +53,9 @@ export const DecisionHistoryView: React.FC<DecisionHistoryViewProps> = ({ onBack
           ← Back to Change Intake Lens
         </button>
         <div className="redline-header-titles">
-          <h2 className="redline-main-title">Decision History &amp; Clearance Ledger</h2>
+          <h2 className="redline-main-title">Decision History</h2>
           <p className="redline-main-subtitle">
-            Auditable log of candidate discoveries, human reviewer determinations, and follow-up dispatches
+            Recorded reviewer decisions and follow-up tasks visible to your account
           </p>
         </div>
       </div>
@@ -68,7 +70,7 @@ export const DecisionHistoryView: React.FC<DecisionHistoryViewProps> = ({ onBack
         <div className="card-top-row">
           <div className="card-title-group">
             <span className="header-icon">📜</span>
-            <h3 className="card-heading">Clearance Audit Trail</h3>
+            <h3 className="card-heading">Review Audit Trail</h3>
           </div>
           <span className="source-status-live">Forge SQL Ledger</span>
         </div>
@@ -93,7 +95,7 @@ export const DecisionHistoryView: React.FC<DecisionHistoryViewProps> = ({ onBack
                   <th>WORK REQUEST</th>
                   <th>DEPLOYMENT</th>
                   <th>DECISION / STATUS</th>
-                  <th>QUALIFIED REVIEWER</th>
+                  <th>REVIEWER ACCOUNT</th>
                   <th>FOLLOW-UP TASK</th>
                 </tr>
               </thead>
@@ -122,6 +124,7 @@ export const DecisionHistoryView: React.FC<DecisionHistoryViewProps> = ({ onBack
             </table>
           </div>
         )}
+        {nextOffset !== null && <button className="btn btn-secondary" disabled={loading} onClick={() => void loadHistory(nextOffset)}>Load more decisions</button>}
       </div>
     </div>
   );

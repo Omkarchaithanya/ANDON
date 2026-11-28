@@ -9,6 +9,7 @@
 import * as repository from '../db/repository';
 import { ValidationError } from '../utils/errors';
 import { isNonEmptyString } from '../utils/validation';
+import { z } from 'zod';
 
 export interface AppConfiguration {
   siteRegistryPageId: string;
@@ -72,6 +73,16 @@ export async function getValidatedConfig(): Promise<AppConfiguration> {
  * Updates application configuration with runtime validation.
  */
 export async function updateConfiguration(config: Partial<AppConfiguration>): Promise<void> {
+  const validated = z.object({
+    siteRegistryPageId: z.string().trim().regex(/^\d+$/).optional(),
+    defaultFollowupProjectKey: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_]*$/).optional(),
+    environment: z.enum(['production', 'staging', 'development']).optional(),
+    reviewerPolicyMode: z.enum(['owner_only', 'configured_list']).optional(),
+    allowedReviewerAccountIds: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
+    maxTraversalDepth: z.number().int().min(1).max(5).optional(),
+  }).strict().safeParse(config);
+  if (!validated.success) throw new ValidationError('Invalid configuration: ' + validated.error.issues.map(i => i.path.join('.') + ': ' + i.message).join('; '));
+  config = validated.data;
   if (config.siteRegistryPageId !== undefined) {
     if (!isNonEmptyString(config.siteRegistryPageId)) {
       throw new ValidationError('siteRegistryPageId must be a valid non-empty Confluence page ID.');

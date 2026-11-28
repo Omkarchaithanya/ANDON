@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { useReviewState } from '../hooks/useReviewState';
 import { StaleRibbon } from '../components/StaleRibbon';
 
@@ -26,6 +26,12 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
   const [dismissModalOpen, setDismissModalOpen] = useState(false);
   const [dismissReason, setDismissReason] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (dismissModalOpen && dialog && !dialog.open) dialog.showModal();
+    return () => { if (dialog?.open) dialog.close(); };
+  }, [dismissModalOpen]);
 
   useEffect(() => {
     if (changeIntentId) {
@@ -40,7 +46,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
     try {
       const reviewDecisionId = await confirmCandidate(
         changeIntentId,
-        redlineData.changeIntent.deployment,
+        redlineData.changeIntent.deploymentId || '',
         redlineData.changeIntent.changedAttribute,
         redlineData.changeIntent.proposedValue
       );
@@ -135,7 +141,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
           <StaleRibbon
             sourceRef={baseline.sourceRef}
             reviewedVersion={baseline.version}
-            currentVersion={baseline.version + 1}
+            currentVersion={null}
             onRefreshReview={() => loadRedline(changeIntentId)}
           />
         </div>
@@ -155,7 +161,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
 
           <div className="source-card-meta">
             <span>Target Zone: <strong>{candidate.zone || 'Unknown'}</strong></span>
-            <span>Execution: <strong>Scheduled</strong></span>
+            <span>Execution schedule: <strong>Verify in source ticket</strong></span>
           </div>
 
           <div className="source-quote-container">
@@ -293,7 +299,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               <span className="step-type">DOCUMENT OWNER</span>
               <strong className="step-title">{redlineData.graphContext?.ownerName || 'Qualified Reviewer'}</strong>
             </div>
-            <span className="step-perm-tag">✓ GRAPH IDENTITY</span>
+            <span className="step-perm-tag">REGISTERED REVIEWER</span>
           </div>
         </div>
       </div>
@@ -302,8 +308,8 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
       <div className="andon-card the-stamp-card">
         <div className="stamp-header">
           <div className="stamp-badge">
-            <span>FORM QM-ENG-03</span>
-            <span>CLEARANCE VERIFICATION CEREMONY</span>
+            <span>ANDON REVIEW</span>
+            <span>HUMAN RELATIONSHIP CONFIRMATION</span>
           </div>
           <div className="stamp-authority-info">
             AUTHORITY: QUALIFIED REVIEWER ONLY
@@ -316,7 +322,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
           </h3>
           <p className="stamp-description">
             Confirming this candidate asserts that the planned {candidate.changedAttribute || 'condition'} modification in {candidate.zone || 'the zone'}
-            intersects the declared Operating Design Domain of {candidate.deployment || 'the deployment'}. This generates the official clearance
+            intersects the declared operating conditions of {candidate.deployment || 'the deployment'}. This generates an evidence coverage
             evaluation and review package.
           </p>
 
@@ -343,7 +349,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
             <button
               className="btn btn-inspect-orange btn-lg"
               onClick={handleConfirm}
-              disabled={loading || isProcessing}
+              disabled={loading || isProcessing || proposed.isStale || baseline.isStale || !candidate.deploymentId}
             >
               {isProcessing ? 'Computing Coverage...' : 'Confirm Relationship & Compute Coverage ➔'}
             </button>
@@ -360,12 +366,13 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
 
       {/* Dismissal Dialog Modal */}
       {dismissModalOpen && (
-        <div className="andon-modal-overlay" role="dialog" aria-modal="true">
+        <dialog ref={dialogRef} className="andon-modal-overlay" aria-labelledby="dismiss-title" onCancel={e => { if (isProcessing) e.preventDefault(); else setDismissModalOpen(false); }}>
           <div className="andon-modal-card">
             <div className="modal-header">
-              <h3 className="modal-title">Dismiss Candidate Relationship</h3>
+              <h3 id="dismiss-title" className="modal-title">Dismiss Candidate Relationship</h3>
               <button
                 className="modal-close-btn"
+                aria-label="Close dismissal dialog"
                 onClick={() => setDismissModalOpen(false)}
               >
                 ✕
@@ -376,6 +383,8 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
             </p>
             <textarea
               className="modal-textarea"
+              aria-label="Dismissal reason"
+              autoFocus
               rows={3}
               placeholder="e.g. Facilities work applies exclusively to overhead ducting."
               value={dismissReason}
@@ -398,7 +407,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </dialog>
       )}
     </div>
   );

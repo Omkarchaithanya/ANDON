@@ -15,6 +15,26 @@ import {
 } from '../utils/errors';
 import { isNonEmptyString } from '../utils/validation';
 
+export async function getTaskIssueTypeId(projectKey: string): Promise<string> {
+  const response = await api.asUser().requestJira(route`/rest/api/3/issue/createmeta/${projectKey}/issuetypes`);
+  if (!response.ok) throw new ExternalApiError('Cannot read create-issue metadata for the configured project.');
+  const data = await response.json() as { issueTypes?: Array<{ id: string; name: string; subtask?: boolean }> };
+  const task = data.issueTypes?.find(type => type.name === 'Task' && !type.subtask);
+  if (!task) throw new ValidationError('The configured project must expose the Task issue type to this reviewer.');
+  return task.id;
+}
+
+export async function findIssuesByLabel(label: string): Promise<Array<{ id: string; key: string }>> {
+  if (!/^andon-[a-f0-9]{64}$/.test(label)) throw new ValidationError('Invalid action marker.');
+  const response = await api.asUser().requestJira(route`/rest/api/3/search/jql`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ jql: 'labels = "' + label + '"', fields: ['key'], maxResults: 2 }),
+  });
+  if (!response.ok) throw new ExternalApiError('Unable to reconcile Jira action. Retry checking later.');
+  const body = await response.json() as { issues?: Array<{ id: string; key: string }> };
+  return body.issues || [];
+}
+
 // ---------------------------------------------------------------------------
 // Types
 // ---------------------------------------------------------------------------

@@ -16,12 +16,12 @@ export async function runLlmSmokeTest(): Promise<{ success: boolean; model: stri
   console.log('[LLM Smoke] Models found:', JSON.stringify(models));
 
   const activeModel = models.models.find((m) => m.status === 'active' && m.model.includes('claude'));
-  const modelToUse = activeModel?.model || 'claude-sonnet-4-6';
+  if (!activeModel) throw new Error('No active Claude model available.');
+  const modelToUse = activeModel.model;
 
   console.log(`[LLM Smoke] Calling live model ${modelToUse}...`);
   const response = await chat({
     model: modelToUse,
-    temperature: 0,
     messages: [
       {
         role: 'system',

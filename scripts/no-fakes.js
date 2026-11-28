@@ -21,6 +21,9 @@ const FORBIDDEN_WORDS = [
 ];
 
 const FORBIDDEN_REGEXES = [
+  /handleSimulateScan/,
+  /tokens:\s*Math\.(floor|random)/,
+  /tokensDelta:\s*['"]\+\d+%/,
   /mockBridge/i,
   /fakeForge/i,
   /simulateForge/i,

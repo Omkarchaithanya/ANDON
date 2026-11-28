@@ -58,12 +58,20 @@ modules:
       handler: index.handler
     - key: consumer-handler
       handler: index.processQueueEvent
+      timeoutSeconds: 180
     - key: install-handler
       handler: index.onInstallOrUpgrade
     - key: jira-event-handler
       handler: index.onJiraEvent
     - key: conf-page-handler
       handler: index.onConfluenceEvent
+    - key: maintenance-handler
+      handler: index.onMaintenance
+
+  scheduledTrigger:
+    - key: maintenance
+      function: maintenance-handler
+      interval: hour
 
   trigger:
     - key: app-installed-trigger

@@ -6,6 +6,7 @@
 
 import { migrationRunner } from '@forge/sql';
 import { DDL_STATEMENTS, SCHEMA_VERSION } from './schema';
+import { DISCOVERY_JOBS_DDL } from './discovery-jobs';
 
 /**
  * Applies database DDL statements using chained migrationRunner.enqueue(...).run().
@@ -18,6 +19,9 @@ export async function runMigrations(): Promise<{ success: boolean; appliedCount:
       const stepName = `${SCHEMA_VERSION}_step_${i + 1}`;
       runner = runner.enqueue(stepName, DDL_STATEMENTS[i]);
     }
+    runner = runner.enqueue('v2_discovery_jobs', DISCOVERY_JOBS_DDL);
+    runner = runner.enqueue('v3_candidate_deployment', 'ALTER TABLE change_intents ADD COLUMN deployment_id VARCHAR(128) NULL');
+    runner = runner.enqueue('v3_candidate_baseline', 'ALTER TABLE change_intents ADD COLUMN baseline_evidence_id VARCHAR(128) NULL');
     const applied = await runner.run();
     return {
       success: true,

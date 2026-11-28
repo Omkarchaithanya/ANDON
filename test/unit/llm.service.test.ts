@@ -11,6 +11,7 @@ jest.mock(
   '@forge/llm',
   () => ({
     chat: jest.fn(),
+    list: jest.fn().mockResolvedValue({ models: [{ model: 'claude-sonnet-4-6', status: 'active' }] }),
   }),
   { virtual: true }
 );
@@ -75,13 +76,13 @@ describe('Forge LLM Service Unit Tests', () => {
           {
             message: {
               content:
-                '```json\n{"attribute":"surface_finish","currentValue":"matte_epoxy","proposedValue":"high_gloss_clear_finish","confidence":0.9}\n```',
+                '```json\n{"attribute":"surface_finish","currentValue":"matte_epoxy","proposedValue":"high_gloss_clear_finish","valueQuote":"high-gloss clear finish","confidence":0.9}\n```',
             },
           },
         ],
       });
 
-      const result = await extractChangeAttributes('Resurfacing Aisle 7 floor');
+      const result = await extractChangeAttributes('Apply high-gloss clear finish in Aisle 7');
       expect(result.attribute).toBe('surface_finish');
       expect(result.proposedValue).toBe('high_gloss_clear_finish');
     });

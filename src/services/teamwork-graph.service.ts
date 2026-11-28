@@ -17,7 +17,7 @@ import { isNonEmptyString } from '../utils/validation';
 const PAGE_SIZE = 25;
 
 /** Maximum number of pagination rounds to prevent infinite loops. */
-const MAX_PAGINATION_ROUNDS = 20;
+const MAX_PAGINATION_ROUNDS = 4;
 
 export interface LinkedPage {
   id: string;
@@ -27,6 +27,13 @@ export interface LinkedPage {
 export interface PageOwner {
   accountId: string;
   displayName: string;
+}
+
+export function confluencePageId(id: string, cloudId?: string): string {
+  if (/^\d+$/.test(id)) return id;
+  const match = /^ari:cloud:confluence:([^:]+):page\/(\d+)$/.exec(id);
+  if (!match || !cloudId || match[1] !== cloudId) throw new ValidationError('Graph returned an invalid or cross-site page identifier.');
+  return match[2];
 }
 
 /**
@@ -66,9 +73,9 @@ const PAGE_OWNERS_QUERY = `
     confluencePageOwners(id: $id) {
       edges {
         node {
-          ... on User {
+          ... on AtlassianUser {
             accountId
-            displayName
+            name
           }
         }
       }
@@ -77,7 +84,7 @@ const PAGE_OWNERS_QUERY = `
 `;
 
 async function executeGraphQuery(query: string, variables: Record<string, unknown>): Promise<any> {
-  const userApi = api.asUser() as any;
+  const userApi = api.asUser();
 
   if (typeof userApi.requestTeamworkGraph !== 'function') {
     throw new ExternalApiError('Teamwork Graph API is not available on api.asUser()');
@@ -144,7 +151,7 @@ export async function getLinkedConfluencePages(
       for (const edge of result.edges) {
         if (edge?.node?.id) {
           allLinkedPages.push({
-            id: edge.node.id,
+            id: confluencePageId(edge.node.id, cloudId),
             title: edge.node.title || 'Untitled',
           });
         }
@@ -155,6 +162,7 @@ export async function getLinkedConfluencePages(
     endCursor = result.pageInfo?.endCursor || null;
   }
 
+  if (hasNextPage) throw new ExternalApiError('Registry traversal exceeds the supported page budget. Narrow the registry before discovery.');
   return allLinkedPages;
 }
 
@@ -201,7 +209,7 @@ export async function getPageOwners(pageIdOrAri: string, cloudId?: string): Prom
       if (edge?.node?.accountId) {
         owners.push({
           accountId: edge.node.accountId,
-          displayName: edge.node.displayName || 'Confluence User',
+          displayName: edge.node.name || 'Unknown name',
         });
       }
     }
@@ -215,7 +223,7 @@ export async function getPageOwners(pageIdOrAri: string, cloudId?: string): Prom
  */
 export async function discoverGraphContext(rootPageId: string, cloudId?: string): Promise<GraphContext> {
   const linked = await getLinkedConfluencePages(rootPageId, cloudId);
-  const owners = await getPageOwners(rootPageId, cloudId);
+  const owners = await getPageOwners(rootPageId, cloudId).catch(() => []);
 
   return {
     site_page_id: rootPageId,

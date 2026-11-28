@@ -23,7 +23,7 @@ export const HandoffTag: React.FC<HandoffTagProps> = ({
   onBack,
   loading,
 }) => {
-  const [projectKey, setProjectKey] = useState(targetProjectKey || 'ROBOT');
+  const [projectKey, setProjectKey] = useState(targetProjectKey || '');
   const [summary, setSummary] = useState(defaultSummary || '');
   const [description, setDescription] = useState(defaultDescription || '');
   const [includeExcerpts, setIncludeExcerpts] = useState(false);
@@ -44,7 +44,7 @@ export const HandoffTag: React.FC<HandoffTagProps> = ({
       <div className="tag-inner">
         <div className="tag-header-row">
           <div>
-            <span className="tag-serial">TAG NO: HD-2026-ENG</span>
+            <span className="tag-serial">ENGINEERING FOLLOW-UP</span>
             <h3 className="tag-title">Engineering Follow-Up Work Tag</h3>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
@@ -187,4 +187,3 @@ export const HandoffTag: React.FC<HandoffTagProps> = ({
     </div>
   );
 };
-

@@ -136,6 +136,8 @@ export interface ChangeIntent {
   jira_issue_key: string;
   site_id?: string | null;
   zone_id?: string | null;
+  deployment_id?: string | null;
+  baseline_evidence_id?: string | null;
   proposed_attribute?: string | null;
   proposed_value?: string | null;
   effective_date?: string | null;

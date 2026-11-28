@@ -96,8 +96,8 @@ export const CHANGE_INTENTS_QUERIES = {
   findByZoneId: `SELECT * FROM change_intents WHERE zone_id = ?`,
   findCandidates: `SELECT * FROM change_intents WHERE discovery_status = 'candidate'`,
   insert: `
-    INSERT INTO change_intents (id, jira_issue_id, jira_issue_key, site_id, zone_id, proposed_attribute, proposed_value, effective_date, source_quoted_text, content_fingerprint, discovery_status, llm_confidence, llm_reasoning, confirmed_by, confirmed_at, dismissed_by, dismissed_at, dismissal_reason, idempotency_key, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
+    INSERT INTO change_intents (id, jira_issue_id, jira_issue_key, site_id, zone_id, proposed_attribute, proposed_value, effective_date, source_quoted_text, content_fingerprint, discovery_status, llm_confidence, llm_reasoning, confirmed_by, confirmed_at, dismissed_by, dismissed_at, dismissal_reason, idempotency_key, deployment_id, baseline_evidence_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
   `,
   updateStatus: `
     UPDATE change_intents
@@ -118,7 +118,7 @@ export const CHANGE_INTENTS_QUERIES = {
 
 export const REVIEW_DECISIONS_QUERIES = {
   findById: `SELECT * FROM review_decisions WHERE id = ?`,
-  findAll: `SELECT * FROM review_decisions ORDER BY created_at DESC`,
+  findAll: `SELECT * FROM review_decisions ORDER BY created_at DESC, id DESC LIMIT 21 OFFSET ?`,
   findByChangeIntentId: `SELECT * FROM review_decisions WHERE change_intent_id = ?`,
   findByDeploymentId: `SELECT * FROM review_decisions WHERE deployment_id = ?`,
   findByFollowupIdempotencyKey: `SELECT * FROM review_decisions WHERE followup_idempotency_key = ?`,
@@ -145,7 +145,7 @@ export const REVIEW_DECISIONS_QUERIES = {
   setFollowupPendingWithKey: `
     UPDATE review_decisions
     SET followup_idempotency_key = ?, followup_creation_status = ?, updated_at = NOW()
-    WHERE id = ?
+    WHERE id = ? AND followup_creation_status = 'not_started'
   `,
 };
 

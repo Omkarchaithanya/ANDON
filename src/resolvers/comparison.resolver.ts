@@ -1,139 +1,53 @@
-/**
- * @module comparison.resolver
- * @description Enterprise production resolver for deterministic evidence coverage comparison and Evidence Redline side-by-side view.
- *
- * All comparisons operate on live, verified evidence scopes from Confluence and Forge SQL without hardcoded fallbacks.
- */
-
-import { ValidationError, NotFoundError, AuthorizationError } from '../utils/errors';
-import { isNonEmptyString } from '../utils/validation';
+import { ValidationError } from '../utils/errors';
 import * as repository from '../db/repository';
-import * as scopeComparisonService from '../services/scope-comparison.service';
-import * as authService from '../services/authorization.service';
+import * as comparison from '../services/scope-comparison.service';
+import * as auth from '../services/authorization.service';
+import * as access from '../services/access.service';
+import { verifyReviewSources } from '../services/review-integrity.service';
 import { SourceType } from '../models/enums';
+import { DeclaredScope } from '../models/entities';
 
-/**
- * Runs deterministic coverage evaluation directly against an active deployment's evidence.
- */
-export async function handleEvaluateCoverage(payload: any, context: any): Promise<any> {
-  const { deploymentId, proposedAttribute, proposedValue } = payload || {};
-  if (!isNonEmptyString(deploymentId) || !isNonEmptyString(proposedAttribute)) {
-    throw new ValidationError('deploymentId and proposedAttribute are required.');
-  }
-
-  const deployment = await repository.getDeploymentById(deploymentId);
-  if (!deployment) {
-    throw new NotFoundError('Deployment', deploymentId);
-  }
-
-  const evidenceList = await repository.getEvidenceRevisionsByDeploymentId(deploymentId);
-  if (evidenceList.length === 0) {
-    throw new ValidationError(`No evidence revisions recorded for deployment "${deployment.deployment_identifier}".`);
-  }
-
-  const currentEvidence = evidenceList.find((e) => e.status === 'current') || evidenceList[0];
-
-  const evaluation = scopeComparisonService.evaluateCoverage(
-    {
-      attribute_name: proposedAttribute,
-      proposed_value: proposedValue || '',
-    },
-    currentEvidence?.declared_scope as any || { conditions: [] },
-    evidenceList
-  );
-
-  return {
-    evaluation,
-    coverageDetail: scopeComparisonService.buildCoverageDetail(evaluation),
-  };
+export async function handleEvaluateCoverage(payload: any, _context: any) {
+  const user = await auth.getCurrentUser();
+  if (!payload?.deploymentId || !payload?.proposedAttribute) throw new ValidationError('Deployment and attribute are required.');
+  await access.requireDeployment(payload.deploymentId, user.accountId);
+  const evidence = access.selectCurrentEvidence(await repository.getEvidenceRevisionsByDeploymentId(payload.deploymentId));
+  await access.requireEvidence(evidence, user.accountId);
+  const { getPageWithVersion } = await import('../services/confluence.service');
+  const page = await getPageWithVersion(evidence.confluence_page_id!);
+  if (page.version !== evidence.confluence_page_version) throw new ValidationError('Baseline is stale; publish a reviewed revision.');
+  const evaluation = comparison.evaluateCoverage({ attribute_name: payload.proposedAttribute, proposed_value: payload.proposedValue || '' }, evidence.declared_scope as DeclaredScope);
+  return { evaluation, coverageDetail: comparison.buildCoverageDetail(evaluation) };
 }
 
-/**
- * Prepares the side-by-side data for the Evidence Redline screen.
- */
-export async function handleGetEvidenceRedline(payload: any, context: any): Promise<any> {
-  const { changeIntentId } = payload || {};
-  if (!isNonEmptyString(changeIntentId)) {
-    throw new ValidationError('changeIntentId is required.');
-  }
-
-  const user = await authService.getCurrentUser();
-  const intent = await repository.getChangeIntentById(changeIntentId);
-  if (!intent) {
-    throw new NotFoundError('ChangeIntent', changeIntentId);
-  }
-
-  // Permission check: ensure user can access Jira issue
-  const canAccessTicket = await authService.canAccessSource(
-    user.accountId,
-    SourceType.JIRA_ISSUE,
-    intent.jira_issue_id
-  );
-  if (!canAccessTicket) {
-    throw new AuthorizationError('You do not have permission to view the source Jira ticket.');
-  }
-
-  // Retrieve actual zone and deployment from database
-  let deployment = null;
-  let zone = null;
-  let site = null;
-  let conditions: any[] = [];
-  let evidence: any = null;
-
-  if (intent.zone_id) {
-    zone = await repository.getZoneById(intent.zone_id);
-    if (zone) {
-      site = await repository.getSiteById(zone.site_id);
-      const deployments = await repository.getDeploymentsByZoneId(zone.id);
-      deployment = deployments[0] || null;
-    }
-  }
-
-  if (deployment) {
-    conditions = await repository.getConditionsByDeploymentId(deployment.id);
-    const evList = await repository.getEvidenceRevisionsByDeploymentId(deployment.id);
-    evidence = evList.find((e) => e.status === 'current') || evList[0] || null;
-  }
-
-  // Access check on Confluence source document
-  let safeCommissioningQuote = evidence?.source_quoted_text || '';
-  if (evidence?.confluence_page_id) {
-    const canAccessPage = await authService.canAccessSource(
-      user.accountId,
-      SourceType.CONFLUENCE_PAGE,
-      evidence.confluence_page_id
-    );
-    if (!canAccessPage) {
-      safeCommissioningQuote = '[Restricted document: You do not have permission to view this Confluence page]';
-    }
-  }
-
-  const graphPath = [
-    { label: site?.name || 'Unknown (Site not resolved)', type: 'site' },
-    { label: zone?.name || 'Unknown (Zone not resolved)', type: 'zone' },
-    { label: deployment?.deployment_identifier || 'Unknown (Deployment not resolved)', type: 'commissioning' },
-  ];
-
+export async function handleGetEvidenceRedline(payload: any, _context: any) {
+  if (!payload?.changeIntentId) throw new ValidationError('changeIntentId is required.');
+  const user = await auth.getCurrentUser();
+  const intent = await access.requireIntent(payload.changeIntentId, user.accountId);
+  const selected = await access.resolveIntentDeployment(intent);
+  const deployment = await access.requireDeployment(selected.id, user.accountId);
+  const zone = await repository.getZoneById(deployment.zone_id);
+  const site = zone ? await repository.getSiteById(zone.site_id) : null;
+  const evidence = access.selectCurrentEvidence(await repository.getEvidenceRevisionsByDeploymentId(deployment.id));
+  if (evidence.id !== intent.baseline_evidence_id) throw new ValidationError('Candidate baseline changed. Run discovery again.');
+  await access.requireEvidence(evidence, user.accountId);
+  // All content in this response is from the explicitly authorized baseline.
+  const scope = evidence.declared_scope as DeclaredScope;
+  const conditions = scope.conditions.map(c => ({ attribute_name: c.attribute_name, attribute_value: c.declared_value ?? c.attribute_value }));
+  let isStale = true;
+  let freshnessReason: string | null = null;
+  let checkedAt: string | null = null;
+  try {
+    const snapshot = await verifyReviewSources(intent, evidence);
+    checkedAt = snapshot.sources[0].checked_at;
+    isStale = false;
+  } catch (err) { freshnessReason = err instanceof Error ? err.message : 'Source verification unavailable'; }
   return {
-    changeIntent: intent,
-    deployment,
-    zone,
-    conditions,
-    evidence: evidence
-      ? {
-          id: evidence.id,
-          confluence_page_id: evidence.confluence_page_id,
-          confluence_page_version: evidence.confluence_page_version,
-          source_quoted_text: safeCommissioningQuote,
-          declared_scope: evidence.declared_scope,
-        }
-      : null,
-    graphContext: {
-      path: graphPath,
-      siteName: site?.name || 'Configured Facility',
-      zoneName: zone?.name || 'Target Zone',
-      deploymentId: deployment?.deployment_identifier || 'Unmapped Deployment',
-      ownerAccountId: deployment?.owner_account_id || user.accountId,
-    },
+    changeIntent: intent, deployment, zone, conditions,
+    evidence: { id: evidence.id, confluence_page_id: evidence.confluence_page_id,
+      confluence_page_version: evidence.confluence_page_version, source_quoted_text: evidence.source_quoted_text, declared_scope: scope },
+    isStale, freshnessReason, checkedAt,
+    graphContext: { path: [{ label: site?.name || 'Unknown site', type: 'site' }, { label: zone?.name || 'Unknown zone', type: 'zone' },
+      { label: deployment.deployment_identifier, type: 'commissioning' }], ownerAccountId: deployment.owner_account_id || null },
   };
 }

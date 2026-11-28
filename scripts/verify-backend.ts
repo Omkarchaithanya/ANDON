@@ -1,8 +1,8 @@
 /**
  * @file scripts/verify-backend.ts
- * @description Live end-to-end verification script proving that the ANDON backend
+ * @description Offline deterministic fixture verification script proving that the ANDON backend
  * algorithms, deterministic comparison engine, quote verifier, and SHA-256
- * fingerprinting are 100% real, functional, and executing in Node.js.
+ * fingerprinting are executable in Node.js; no live service verification.
  */
 
 import { evaluateCoverage, ProposedCondition } from '../src/services/scope-comparison.service';
@@ -14,13 +14,13 @@ import { CoverageResult } from '../src/models/enums';
 
 async function runLiveBackendVerification() {
   console.log('======================================================================');
-  console.log('🚀 ANDON BACKEND LIVE EXECUTION & DETERMINISTIC ENGINE VERIFICATION');
+  console.log('🚀 ANDON OFFLINE FIXTURE EXECUTION & DETERMINISTIC ENGINE VERIFICATION');
   console.log('======================================================================\n');
 
   // -------------------------------------------------------------------------
-  // Test 1: Real Ticket Intake & NFKC Quote Grounding
+  // Test 1: Fixture Ticket Intake & NFKC Quote Grounding
   // -------------------------------------------------------------------------
-  console.log('--- TEST 1: Real Ticket Text & Exact NFKC Substring Grounding ---');
+  console.log('--- TEST 1: Fixture Ticket Text & Exact NFKC Substring Grounding ---');
   const realJiraTicketDescription =
     'Facilities work order: Floor team will apply high-gloss clear finish to Aisle 7 next Saturday morning.';
   const extractedQuote = 'apply high-gloss clear finish to Aisle 7 next Saturday';

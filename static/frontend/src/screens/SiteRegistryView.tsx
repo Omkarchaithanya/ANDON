@@ -30,7 +30,7 @@ export const SiteRegistryView: React.FC<SiteRegistryViewProps> = ({ onBack }) =>
         setSiteRegistryPageId(pageId || null);
 
         if (pageId) {
-          const registryData: any = await invoke('getSiteRegistry', { pageId }).catch(() => null);
+          const registryData: any = await invoke('getSiteRegistry', { pageId });
           if (registryData && Array.isArray(registryData.rows)) {
             setRows(registryData.rows);
           } else {
@@ -124,7 +124,7 @@ export const SiteRegistryView: React.FC<SiteRegistryViewProps> = ({ onBack }) =>
                     <td>
                       {row.baselinePageId ? `Confluence Page ${row.baselinePageId} rev ${row.baselineVersion || 1}` : 'None'}
                     </td>
-                    <td>{row.sensorRig || 'Standard'}</td>
+                    <td>{row.sensorRig || 'Unknown'}</td>
                   </tr>
                 ))}
               </tbody>

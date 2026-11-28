@@ -207,7 +207,7 @@ export function generateFollowupKey(
  * 2. If it has a Jira project key + idempotency key, search Jira for
  *    issues with the matching entity property.
  * 3. If found: update our record with the Jira issue key → resolved.
- * 4. If not found: mark as confirmed_missing → the action can be retried.
+ * 4. If not found: remain uncertain; search indexing and permissions cannot prove absence.
  * 5. If search fails: leave as still_uncertain.
  *
  * @param actionId - The follow-up action ID (or review decision ID) to reconcile.
@@ -292,12 +292,10 @@ export async function reconcileUncertainAction(
       }
     }
 
-    // No matching issue found — confirm it's missing
-    await repository.markActionConfirmedMissing(actionId);
-
+    // A negative search cannot prove an external write failed.
     return {
-      resolved: true,
-      action: 'confirmed_missing',
+      resolved: false,
+      action: 'still_uncertain',
     };
   } catch {
     // Search itself failed — we still can't tell

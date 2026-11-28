@@ -14,6 +14,12 @@ export function useDiscovery() {
   const [confluenceStatus, setConfluenceStatus] = useState<'Verified' | 'Failed' | 'Pending'>('Pending');
   const [graphStatus, setGraphStatus] = useState<'Verified' | 'Failed' | 'Pending'>('Pending');
 
+  const refreshRegistry = useCallback(async () => {
+    const regRes: any = await invokeWithTimeout('getSiteRegistry');
+    if (regRes && Array.isArray(regRes.rows)) setRegisteredZones(regRes.rows);
+    else setRegisteredZones([]);
+  }, []);
+
   const loadContext = useCallback(async (activeTraceReason?: string) => {
     setLoading(true);
     setError(null);
@@ -22,19 +28,16 @@ export function useDiscovery() {
       if (res && res.issue) {
         setIsConfigured(res.isConfigured !== false);
         setJiraStatus('Verified');
-        setConfluenceStatus(res.confluenceError ? 'Failed' : (res.isConfigured ? 'Verified' : 'Failed'));
-        setGraphStatus(res.graphError ? 'Failed' : 'Verified');
+        setConfluenceStatus('Pending');
+        setGraphStatus('Pending');
 
         // Fetch registered zones from site registry
         try {
-          const regRes: any = await invokeWithTimeout('getSiteRegistry');
-          if (regRes && Array.isArray(regRes.rows)) {
-            setRegisteredZones(regRes.rows);
-          } else {
-            setRegisteredZones([]);
-          }
+          await refreshRegistry();
+          setConfluenceStatus(res.isConfigured ? 'Verified' : 'Pending');
         } catch {
           setRegisteredZones([]);
+          setConfluenceStatus('Failed');
         }
 
         const reasonSentence =
@@ -60,7 +63,7 @@ export function useDiscovery() {
             proposedValue: ci.proposed_value || 'Not loaded',
             sourceReference: ci.source_quoted_text || '',
             confidence: 0,
-            discoveredAt: ci.created_at || new Date().toISOString(),
+            discoveredAt: ci.created_at || '',
             dismissalReason: ci.dismissal_reason,
             pipelineReason: reasonSentence,
           };
@@ -93,7 +96,7 @@ export function useDiscovery() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [refreshRegistry]);
 
   useEffect(() => {
     loadContext();
@@ -103,7 +106,14 @@ export function useDiscovery() {
     if (!context?.issueKey) return;
     setLoading(true);
     try {
-      const traceResult: any = await invokeWithTimeout('runDiscovery', { issueId: context.issueKey });
+      let traceResult: any = await invokeWithTimeout('runDiscovery', { issueId: context.issueKey, retry: pipelineTrace?.status === 'UNKNOWN' });
+      const deadline = Date.now() + 210000;
+      while (traceResult?.status === 'PENDING') {
+        setPipelineTrace({ ...traceResult, stepReached: 'INTAKE', model: '', extraction: null, quoteVerified: false, linkedPageCount: 0, coverageResult: null, changeIntentId: null });
+        if (Date.now() > deadline) throw new Error('Discovery is still pending. Try again later to check its outcome.');
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        traceResult = await invokeWithTimeout('runDiscovery', { issueId: context.issueKey, jobId: traceResult.jobId });
+      }
       if (traceResult) {
         setPipelineTrace(traceResult);
         if (traceResult.status === 'UNKNOWN' && traceResult.reason) {
@@ -111,12 +121,14 @@ export function useDiscovery() {
         }
       }
       await loadContext(traceResult?.reason);
+      if (traceResult?.status === 'UNKNOWN' && traceResult.reason) setError(traceResult.reason);
+      setGraphStatus(traceResult?.linkedPageCount > 0 ? 'Verified' : traceResult?.stepReached === 'CONTEXT' ? 'Failed' : 'Pending');
     } catch (err: any) {
       setError(err?.message || 'Failed to run discovery.');
     } finally {
       setLoading(false);
     }
-  }, [context?.issueKey, loadContext]);
+  }, [context?.issueKey, loadContext, pipelineTrace?.status]);
 
   const updateConfig = useCallback(async (siteRegistryPageId: string, defaultFollowupProjectKey: string) => {
     setLoading(true);
@@ -145,5 +157,6 @@ export function useDiscovery() {
     loadContext,
     triggerDiscovery,
     updateConfig,
+    refreshRegistry,
   };
 }

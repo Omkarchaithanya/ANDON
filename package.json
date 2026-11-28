@@ -15,19 +15,22 @@
     "test": "jest --config jest.config.js",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "ci": "node scripts/check-node.js && npm run lint && npm run test && node scripts/no-fakes.js && node scripts/secret-scan.js && npm run eval:run && npm run verify:mechanisms"
+    "ci": "node scripts/check-node.js && npm run lint && npm run test && npm run build && node scripts/no-fakes.js && node scripts/secret-scan.js && npm run eval:run && npm run verify:mechanisms",
+    "verify:platform": "forge lint"
   },
   "engines": {
     "node": ">=22.23.4"
   },
   "dependencies": {
-    "@forge/api": "^4.0.0",
-    "@forge/events": "^1.0.0",
-    "@forge/llm": "^0.3.0",
-    "@forge/realtime": "^0.3.0",
+    "@forge/api": "8.5.0",
+    "@forge/events": "3.0.10",
+    "@forge/llm": "1.0.10",
     "@forge/resolver": "^1.6.0",
-    "@forge/sql": "^2.0.0",
-    "zod": "^3.23.8"
+    "@forge/sql": "4.0.10",
+    "zod": "4.6.7"
+  },
+  "overrides": {
+    "@forge/manifest": { "glob": "14.0.6", "minimatch": "11.0.9" }
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",

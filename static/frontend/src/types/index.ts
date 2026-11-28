@@ -20,6 +20,7 @@ export enum Screen {
 /** Status of a discovered change-intent candidate. */
 export enum CandidateStatus {
   CANDIDATE = 'CANDIDATE',
+  CONFIRMING = 'CONFIRMING',
   CONFIRMED = 'CONFIRMED',
   DISMISSED = 'DISMISSED',
   STALE = 'STALE',
@@ -66,6 +67,7 @@ export interface DiscoveryContext {
  * planned facilities work and a commissioning record.
  */
 export interface ChangeIntent {
+  deploymentId?: string;
   /** Unique identifier for this candidate. */
   id: string;
   /** Current processing status. */
@@ -109,6 +111,8 @@ export interface PipelineTracePayload {
     location: string | null;
     quote: string | null;
   } | null;
+  /** Verbatim commissioning excerpt, verified against the current Confluence baseline. */
+  baselineQuote?: string | null;
   quoteVerified: boolean;
   linkedPageCount: number;
   coverageResult: string | null;
@@ -124,9 +128,9 @@ export interface SourceQuoteData {
   /** Source document name / reference. */
   sourceRef: string;
   /** Version number of the source. */
-  version: number;
+  version: number | string | null;
   /** ISO timestamp of last check. */
-  lastChecked: string;
+  lastChecked: string | null;
   /** Whether the source has been updated since the quote was captured. */
   isStale: boolean;
   /** Optional highlighted character ranges within the text. */

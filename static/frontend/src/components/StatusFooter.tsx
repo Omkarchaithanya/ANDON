@@ -5,7 +5,7 @@ export const StatusFooter: React.FC = () => {
     <footer className="andon-status-footer" role="contentinfo">
       <div className="footer-left">
         <span className="footer-powered">
-          ANDON • Shadow-Change Radar for Robotized Workplaces
+          ANDON • Evidence based change review <span className="footer-separator">·</span> Physical telemetry is not connected
         </span>
       </div>
     </footer>

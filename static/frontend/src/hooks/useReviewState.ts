@@ -27,31 +27,32 @@ export function useReviewState() {
               ? `${res.changeIntent.proposed_attribute} change`
               : 'Unknown condition change',
             deployment: res.deployment?.deployment_identifier || 'Unknown',
+            deploymentId: res.deployment?.id,
             zone: res.zone?.name || 'Unknown',
             changedAttribute: res.changeIntent.proposed_attribute || 'Unknown',
-            currentValue: res.conditions?.[0]?.attribute_value || 'Unknown',
+            currentValue: res.conditions?.find((c: any) => c.attribute_name === res.changeIntent.proposed_attribute)?.attribute_value || 'Unknown',
             proposedValue: res.changeIntent.proposed_value || 'Unknown',
             sourceReference: res.evidence?.confluence_page_id
               ? `Confluence Page (${res.evidence.confluence_page_id})`
               : 'Unknown Record',
             confidence: 0,
-            discoveredAt: res.changeIntent.created_at || new Date().toISOString(),
+            discoveredAt: res.changeIntent.created_at || '',
           },
           proposedSource: {
             text: res.changeIntent.source_quoted_text || 'No verbatim quote recorded',
             sourceRef: res.changeIntent.jira_issue_key || 'Unknown Issue',
-            version: res.changeIntent.source_version || 1,
-            lastChecked: new Date().toISOString(),
-            isStale: Boolean(res.isStale || res.staleness?.jiraStale),
+            version: res.changeIntent.content_fingerprint || null,
+            lastChecked: res.checkedAt || null,
+            isStale: res.isStale !== false,
           },
           commissionedSource: {
             text: res.evidence?.source_quoted_text || 'No baseline quote available',
             sourceRef: res.evidence?.confluence_page_id
               ? `Confluence Page ${res.evidence.confluence_page_id}`
               : 'Unknown Commissioning Document',
-            version: res.evidence?.confluence_page_version || 1,
-            lastChecked: new Date().toISOString(),
-            isStale: Boolean(res.isStale || res.staleness?.confluenceStale),
+            version: res.evidence?.confluence_page_version || null,
+            lastChecked: res.checkedAt || null,
+            isStale: res.isStale !== false,
           },
           graphContext: {
             path: res.graphContext?.path || [],
@@ -90,7 +91,7 @@ export function useReviewState() {
         const reviewDecisionId =
           res?.reviewDecisionId || res?.id || res?.data?.id || res?.data?.reviewDecisionId;
         if (!reviewDecisionId) {
-          throw new Error('Platform did not return a valid Review Decision ID upon confirmation.');
+          throw new Error(res?.reason || 'Platform did not return a valid Review Decision ID upon confirmation.');
         }
         return reviewDecisionId;
       } catch (err: any) {
@@ -152,14 +153,14 @@ export function useReviewState() {
           coverageStatus: (res.reviewDecision.coverage_result?.toUpperCase() || 'UNKNOWN') as any,
           gapExplanation:
             coverageDetail.explanation ||
-            'The selected baseline does not establish coverage of the planned condition.',
+            'The outcome is unavailable. Refresh the review before proceeding.',
           evidenceSourceRef: res.evidence?.confluence_page_id
             ? `Confluence Page ${res.evidence.confluence_page_id}`
             : 'Unknown Baseline Document',
           coverageDetails: details,
           reviewer: {
             name: res.responsibleReviewer?.displayName || 'Unknown Reviewer',
-            role: 'Robotics Engineering Lead',
+            role: 'Configured deployment reviewer',
             deployment: res.responsibleReviewer?.deploymentIdentifier || 'Unknown',
             zone: res.responsibleReviewer?.zoneName || 'Unknown',
           },

@@ -1,36 +1,29 @@
-# Codegeist 2026 Submission Readiness Checklist (SUBMISSION_CHECKLIST.md)
+# Codegeist readiness — 27 November 2026
 
-This checklist tracks compliance with official Codegeist 2026 hackathon guidelines and Atlassian Marketplace app approval requirements.
+Sources: https://codegeist2026.devpost.com/rules ; https://codegeist2026.devpost.com/ ; https://codegeist2026.devpost.com/resources
 
----
+## Official requirements
+Deadline: 22 December noon PST (23 December 01:30 IST). Supply a Forge app integrating an Atlassian capability, a judge-installable link, complete setup instructions, English description, category selections and a public YouTube demo under five minutes. Verify eligibility, ownership, licensing and development history. Five equally weighted criteria: implementation, design, impact, innovation and presentation.
 
-## 1. Judging Criteria Mapping (20% Each)
+## Current assessment
+Specialized Industries is the best fit; Teamwork Graph is the relevant bonus. The manifest has no Rovo agent or MCP modules. Marketplace submission is not verified.
+Forge SQL, Jira/Confluence access, current-user Graph traversal, grounding and deterministic comparison exist. Previous live evidence covers one fictional scenario through candidate packaging, not production acceptance.
 
-| Criteria | Weight | How ANDON Satisfies It | Evidence & Documentation |
-|---|---|---|---|
-| **Technological Implementation** | 20% | Built on modern Forge (Custom UI, `@forge/resolver`, Forge SQL, async events consumer, Teamwork Graph GraphQL API). 0 hardcoded values, fail-closed state machines. | Full test suite (12 suites, 73 tests), zero-egress architecture, `ADR-001` through `ADR-008`. |
-| **Design & User Experience** | 20% | High-fidelity cyber-physical mission control with ANSI/ISO drafting sheet standards. Interactive warehouse floor plan with animated sonar ping, side-by-side redline diff, 3-seal human confirmation ceremony, and physical work handoff tag. | [`DESIGN.md`](/docs/DESIGN.md), [`globals.css`](/static/frontend/src/styles/globals.css), live dev preview at `http://localhost:5173`. |
-| **Potential Impact** | 20% | Solves critical shadow-change gap in robotized workplaces where facilities maintenance modifies assumptions (e.g. floor friction, reflectance) that robots rely upon, avoiding costly factory downtime and re-commissioning delays. | Real-world problem statement in [`SPEC.md`](/docs/SPEC.md), zero fabricated physical claims. |
-| **Quality of Idea** | 20% | Novel paradigm: *"You did not change the robot. You changed the world its approval assumed."* Bridges facilities management (Jira) to engineering robotics commission baselines (Confluence). | Thesis statement, fail-closed deterministic clearance engine. |
-| **Presentation & Submission** | 20% | Clear walkthrough video, comprehensive documentation, literal searchable tagline, dedicated support channel, and complete setup instructions. | [`SUPPORT.md`](/docs/SUPPORT.md), [`INSTALL.md`](/docs/INSTALL.md), [`COSTS.md`](/docs/COSTS.md). |
+## Release blockers
+- Production distribution link and clean-tenant installation are unverified.
+- Live confirmation, follow-up creation, duplicate replay, stale-source and revoked-permission checks are unfinished.
+- Public video and completed Devpost submission are absent from recorded evidence.
+- Working support contact, entrant eligibility and asset/dependency licensing need owner verification.
+- Customer impact and avoided downtime are unmeasured.
 
----
+## Accuracy
+Use a separately labelled held-out set: supported changes, paraphrases, negation, no change, unknown zones, ambiguous deployments, injection, missing links, denied sources and stale revisions. Record expected attribute/value/location/outcome before inference. Report sample count, extraction accuracy, gap precision/recall, abstention and unsupported-claim rate. Exact quotes establish provenance, not physical truth. A single successful scenario is not an accuracy benchmark.
 
-## 2. Bonus Category Target: Best Teamwork Graph Integration
-- **Integration:** Uses Teamwork Graph to traverse recorded context paths: Facilities Ticket ➔ Site Registry (Page 10482) ➔ Zone (Aisle 7) ➔ Deployment (AMR-12) ➔ Commissioning Record (Page 10483 rev 3).
-- **Semantics:** Follows strict recorded-context semantics; graph traversal empty/failure returns safe `UNKNOWN`.
+## Latency
+Measure cold and warm context load, queue wait, inference, Graph/source reads and total user-visible duration. Report p50/p95, sample counts and failures from at least 30 runs per group. Proposed targets, not measurements: warm context p95 under 3 seconds; discovery p95 under 15 seconds. Preserve permission and revision checks. Zero network/model latency cannot be guaranteed.
 
----
+## Resources applied
+The official resources offer a seeded developer site with a 90-day lifetime, sample apps and Forge/Graph documentation. Check site expiry against judging availability. Label fictional evidence explicitly. Forge LLM is optional and usage is charged; model availability does not establish successful inference.
 
-## 3. Submission Artifacts Checklist
-
-- [x] **Searchable Tagline:** *"Shadow-change radar for robotized workplaces: detects unconsulted facilities changes that intersect robot commissioning baselines."*
-- [x] **Minimum Scopes with Justifications:** Documented in [`SCOPES.md`](/docs/SCOPES.md).
-- [x] **Support Channel:** Public generic address (`support-andon@robotics-clearance.org`) and SLA documented in [`SUPPORT.md`](/docs/SUPPORT.md).
-- [x] **Zero Hardcoded Secrets / Credentials:** Verified by automated CI scanner [`scripts/secret-scan.js`](/scripts/secret-scan.js).
-- [x] **Zero Fabricated Physical Claims:** Verified by automated AST copy-linter [`test/unit/copy-lint.test.ts`](/test/unit/copy-lint.test.ts).
-- [x] **Verbatim Quote Verification:** Verified by automated quote checker [`test/unit/quote-verification.test.ts`](/test/unit/quote-verification.test.ts).
-- [x] **Walkthrough Script & Seed Scenario:** Documented in [`SPEC.md`](/docs/SPEC.md).
-- [ ] **Demonstration Video:** 3-minute video recording showing full happy path on live Forge dev site (Pending live video recording).
-- [ ] **Dev Site Credentials:** Dedicated test credentials for submission judges (Pending tenant provisioning).
-
+## Repairs this pass
+Removed a duplicate registry request; preserved Unknown errors after refresh; hide counts while loading or unavailable; overlap independent current-user registry and Graph reads. No measured speedup is claimed. Deployment and benchmark remain pending.

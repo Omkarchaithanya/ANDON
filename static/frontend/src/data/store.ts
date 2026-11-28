@@ -11,7 +11,6 @@ import {
   ReasoningTraceItem,
   TechnicianMessage,
   TimeframeFilter,
-  TelemetryPoint,
   TelemetrySeries,
   isPointInPolygon,
 } from '../types/hybrid-spec';
@@ -94,38 +93,10 @@ export function recalculateFloorZoneAssignments(floor: BuildingFloor): BuildingF
   };
 }
 
-export const DEFAULT_BLUEPRINT_TEMPLATE = {
-  width: 900,
-  height: 520,
-  gridStep: 40,
-  rooms: [
-    { id: 'room-srv', name: 'Server Room', sub: 'Critical Infrastructure', x: 80, y: 60, width: 220, height: 180 },
-    { id: 'room-plant', name: 'Central Plant Room', sub: 'HVAC & Hydraulic Systems', x: 340, y: 60, width: 280, height: 180 },
-    { id: 'room-exh', name: 'Exhibition Hall', sub: 'Public Perimeter', x: 80, y: 280, width: 440, height: 180 },
-    { id: 'room-store', name: 'Storage Room', sub: 'Equipment Bay', x: 560, y: 200, width: 180, height: 140 },
-  ],
-};
+/** Empty drawing canvas; rooms must be supplied by a saved facility layout. */
+export const DEFAULT_BLUEPRINT_TEMPLATE = { width: 900, height: 520, gridStep: 40, rooms: [] as Array<{ id: string; name: string; sub: string; x: number; y: number; width: number; height: number }> };
 
+/** No telemetry provider is connected to this optional workspace. */
 export function generateTelemetrySeries(timeframe: TimeframeFilter = 'Today'): TelemetrySeries {
-  const now = new Date();
-  const points: TelemetryPoint[] = [];
-  for (let i = 12; i >= 0; i--) {
-    const d = new Date(now.getTime() - i * 15 * 60 * 1000);
-    const timeStr = `${d.getHours().toString().padStart(2, '0')}:${d.getMinutes().toString().padStart(2, '0')}`;
-    points.push({
-      date: timeStr,
-      tokens: Math.floor(100 + Math.sin(i * 0.8) * 30),
-      tasks: Math.floor(5 + Math.cos(i) * 3),
-      errors: i % 4 === 0 ? 1 : 0,
-    });
-  }
-  return {
-    timeframe,
-    points,
-    totals: {
-      tokensDelta: '+12%',
-      tasksDelta: '+8%',
-      errorsRate: '0.2%',
-    },
-  };
+  return { timeframe, points: [], totals: { tokensDelta: 'Unavailable', tasksDelta: 'Unavailable', errorsRate: 'Unavailable' } };
 }

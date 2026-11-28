@@ -1,203 +1,93 @@
-/**
- * @module mutation.resolver
- * @description Enterprise production resolver for creating reviewer-approved follow-up Jira tasks.
- *
- * All operations interact directly with the real Jira REST API and Forge SQL with idempotency protection.
- */
-
-import { ActionType, FollowupCreationStatus, SourceType } from '../models/enums';
-import { ValidationError, NotFoundError, AuthorizationError, StaleSourceError } from '../utils/errors';
-import { validateFollowupApprovalInput } from '../models/schemas';
-import { isNonEmptyString } from '../utils/validation';
+import { ActionType, FollowupCreationStatus, CoverageResult, ReviewStatus } from '../models/enums';
+import { ValidationError, NotFoundError, AuthorizationError } from '../utils/errors';
 import * as repository from '../db/repository';
-import * as jiraService from '../services/jira.service';
-import * as authService from '../services/authorization.service';
-import * as idempotencyService from '../services/idempotency.service';
-import * as stalenessService from '../services/staleness.service';
+import * as jira from '../services/jira.service';
+import * as auth from '../services/authorization.service';
+import * as access from '../services/access.service';
+import { verifyReviewSources, assertSnapshotMatches } from '../services/review-integrity.service';
 import * as configService from '../services/config.service';
+import { createHash } from 'crypto';
 
-/**
- * Creates an approved follow-up Jira task with idempotency and retry protection.
- */
-export async function handleApproveFollowup(payload: any, context: any): Promise<any> {
-  validateFollowupApprovalInput(payload);
-  const { reviewDecisionId, targetProjectKey, summary, description } = payload;
-
-  const reviewDecision = await repository.getReviewDecisionById(reviewDecisionId);
-  if (!reviewDecision) {
-    throw new NotFoundError('ReviewDecision', reviewDecisionId);
-  }
-
-  const user = await authService.getCurrentUser();
-  const canApprove = await authService.canApproveFollowup(user.accountId, reviewDecision.deployment_id);
-  if (!canApprove) {
-    throw new AuthorizationError('You do not have permission to approve follow-up work creation.');
-  }
-
-  // Idempotency check: don't create duplicate follow-up
-  const idempotencyKey = idempotencyService.generateFollowupKey(
-    reviewDecision.change_intent_id,
-    reviewDecision.deployment_id
-  );
-
-  const existingFollowup = await repository.getFollowupByIdempotencyKey(idempotencyKey);
-  if (existingFollowup && existingFollowup.followup_creation_status === FollowupCreationStatus.CREATED) {
-    return {
-      success: true,
-      issueKey: existingFollowup.followup_jira_issue_key,
-      issueId: existingFollowup.followup_jira_issue_id,
-      message: 'Follow-up task already exists for this review decision.',
-      duplicate: true,
-    };
-  }
-
-  // Staleness check: ensure reviewed sources haven't changed since review
-  if (reviewDecision.evidence_revision_id) {
-    const evidence = await repository.getEvidenceRevisionById(reviewDecision.evidence_revision_id);
-    if (evidence?.confluence_page_id) {
-      const check = await stalenessService.checkSourceStaleness(
-        SourceType.CONFLUENCE_PAGE,
-        evidence.confluence_page_id,
-        String(evidence.confluence_page_version || 1)
-      );
-      if (check.isStale) {
-        throw new StaleSourceError(evidence.confluence_page_id, check.currentVersion || 'modified');
-      }
-    }
-  }
-
-  // Persist idempotency key and mark action PENDING on review_decisions row before calling external Jira mutation
-  await repository.setFollowupPendingWithKey(
-    reviewDecisionId,
-    idempotencyKey,
-    FollowupCreationStatus.PENDING
-  );
-
-  try {
-    const createdIssue = await jiraService.createIssue({
-      projectKey: targetProjectKey.trim().toUpperCase(),
-      summary: summary.trim(),
-      description: description.trim(),
-      issueTypeName: 'Task',
-    });
-
-    // Update with real created issue details
-    await repository.updateReviewDecisionFollowup(
-      reviewDecisionId,
-      createdIssue.id,
-      createdIssue.key,
-      FollowupCreationStatus.CREATED
-    );
-
-    await repository.insertAuditLog({
-      action_type: ActionType.FOLLOWUP_CREATED,
-      entity_type: 'review_decision',
-      entity_id: reviewDecisionId,
-      actor_account_id: user.accountId,
-      detail: {
-        createdIssueKey: createdIssue.key,
-        targetProjectKey,
-        idempotencyKey,
-      },
-    });
-
-    return {
-      success: true,
-      issueKey: createdIssue.key,
-      issueId: createdIssue.id,
-      message: 'Follow-up review task created successfully in Jira.',
-    };
-  } catch (err: any) {
-    // If call failed ambiguously, mark as UNCERTAIN for reconciliation
-    await repository.markFollowupUncertain(reviewDecisionId);
-
-    await repository.insertAuditLog({
-      action_type: ActionType.FOLLOWUP_CREATION_FAILED,
-      entity_type: 'review_decision',
-      entity_id: reviewDecisionId,
-      actor_account_id: user.accountId,
-      detail: { error: err.message },
-    });
-
-    throw err;
-  }
+async function loadAuthorizedReview(id: string) {
+  if (typeof id !== 'string' || !id.trim()) throw new ValidationError('Review decision ID is required.');
+  const user = await auth.getCurrentUser();
+  const review = await repository.getReviewDecisionById(id);
+  if (!review) throw new NotFoundError('ReviewDecision', id);
+  const intent = await access.requireIntent(review.change_intent_id, user.accountId);
+  const deployment = await access.requireDeployment(review.deployment_id, user.accountId);
+  const evidence = review.evidence_revision_id ? await repository.getEvidenceRevisionById(review.evidence_revision_id) : null;
+  if (!evidence) throw new ValidationError('Review baseline is missing.');
+  await access.requireEvidence(evidence, user.accountId);
+  return { user, review, intent, deployment, evidence };
 }
 
-/**
- * Prepares the Review Package data including coverage gaps, responsible owners, and procedures.
- */
-export async function handleGetReviewPackage(payload: any, context: any): Promise<any> {
-  const { reviewDecisionId } = payload || {};
-  if (!isNonEmptyString(reviewDecisionId)) {
-    throw new ValidationError('reviewDecisionId is required.');
-  }
-
-  const reviewDecision = await repository.getReviewDecisionById(reviewDecisionId);
-  if (!reviewDecision) {
-    throw new NotFoundError('ReviewDecision', reviewDecisionId);
-  }
-
-  const changeIntent = await repository.getChangeIntentById(reviewDecision.change_intent_id);
-  const deployment = await repository.getDeploymentById(reviewDecision.deployment_id);
-  let zone = null;
-  if (deployment?.zone_id) {
-    zone = await repository.getZoneById(deployment.zone_id);
-  }
-
-  let evidence = null;
-  if (reviewDecision.evidence_revision_id) {
-    evidence = await repository.getEvidenceRevisionById(reviewDecision.evidence_revision_id);
-  }
-
-  const coverageDetail =
-    typeof reviewDecision.coverage_detail === 'string'
-      ? JSON.parse(reviewDecision.coverage_detail)
-      : reviewDecision.coverage_detail;
-
-  // Retrieve configuration for default target project
-  let defaultProject = '';
-  try {
-    const config = await configService.getValidatedConfig();
-    defaultProject = config.defaultFollowupProjectKey || '';
-  } catch {
-    defaultProject = '';
-  }
-
-  // Derive procedures dynamically from evidence metadata; do not invent uncataloged procedures
-  const evidenceMeta = (evidence?.metadata as any) || {};
-  const testProcedures = Array.isArray(evidenceMeta.procedures) ? evidenceMeta.procedures : [];
-  const requiresExpertDefinition = testProcedures.length === 0;
-
-  const deploymentName = deployment?.deployment_identifier || 'Automated System';
-  const zoneName = zone?.name || 'Unknown Zone';
-  const attributeName = changeIntent?.proposed_attribute || 'Condition';
-  const proposedVal = changeIntent?.proposed_value || 'Modified State';
-
+function followupText(reviewId: string) {
+  // Copy no private Jira/Confluence excerpts, inferred conditions, or identifiers into another project.
   return {
-    reviewDecision,
-    changeIntent,
-    deployment,
-    evidence,
-    coverageDetail,
-    responsibleReviewer: {
-      accountId: deployment?.owner_account_id || 'unassigned',
-      displayName: deployment?.owner_account_id ? `Owner (${deployment.owner_account_id})` : 'Deployment Owner',
-      deploymentIdentifier: deploymentName,
-      zoneName: zoneName,
-    },
-    applicableProcedures: testProcedures,
-    requiresExpertDefinition,
-    expertDefinitionNotice: requiresExpertDefinition
-      ? 'Expert-Definition Request: Baseline evidence specifies no cataloged verification procedure for this condition. A qualified robotics engineer must define and approve an ad-hoc verification plan prior to physical work.'
-      : null,
-    proposedFollowup: {
-      targetProjectKey: defaultProject,
-      summary: `[ANDON Review] ${deploymentName} - ${attributeName} change in ${zoneName}`,
-      description:
-        `Prospective coverage gap identified by ANDON:\n\n` +
-        `Work request (${changeIntent?.jira_issue_key || 'Intake Ticket'}) proposes modification of "${attributeName}" to "${proposedVal}".\n\n` +
-        `Baseline commissioning evidence does not establish coverage of this condition.\n\n` +
-        `Required Actions:\n1. Review the proposed physical change with facilities staff.\n2. Complete revalidation procedures prior to deployment window.`,
-    },
+    summary: 'ANDON evidence coverage review',
+    description: 'An authorized reviewer requested an engineering evidence review. Open ANDON with your own source permissions to inspect the version-bound decision. Review reference: ' + reviewId + '. This task is not a safety certification or authorization for physical work.',
+  };
+}
+
+export async function handleApproveFollowup(payload: any, _context: any): Promise<any> {
+  const { user, review, intent, deployment, evidence } = await loadAuthorizedReview(payload?.reviewDecisionId);
+  if (!(await auth.canApproveFollowup(user.accountId, deployment.id))) throw new AuthorizationError('Reviewer permission is required.');
+  if (review.followup_creation_status === FollowupCreationStatus.CREATED) {
+    await jira.getIssue(review.followup_jira_issue_id!);
+    return { success: true, issueKey: review.followup_jira_issue_key, issueId: review.followup_jira_issue_id, duplicate: true };
+  }
+  const key = createHash('sha256').update('followup:' + review.id).digest('hex');
+  const marker = 'andon-' + key;
+  if ([FollowupCreationStatus.PENDING, FollowupCreationStatus.UNCERTAIN].includes(review.followup_creation_status!)) {
+    const found = await jira.findIssuesByLabel(marker);
+    if (found.length === 1) {
+      await repository.updateReviewDecisionFollowup(review.id, found[0].id, found[0].key, FollowupCreationStatus.CREATED);
+      return { success: true, issueId: found[0].id, issueKey: found[0].key, duplicate: true };
+    }
+    throw new ValidationError('Creation is pending or uncertain. Reconciliation found no single visible issue. Retry checking later; no second task has been created.');
+  }
+  if (review.review_status !== ReviewStatus.CONFIRMED_GAP || review.coverage_result !== CoverageResult.GAP || intent.discovery_status !== 'confirmed') {
+    throw new ValidationError('Only a current confirmed coverage gap can create follow-up work.');
+  }
+  const current = access.selectCurrentEvidence(await repository.getEvidenceRevisionsByDeploymentId(deployment.id));
+  if (current.id !== evidence.id) throw new ValidationError('A new baseline was published. Rediscover and review it.');
+  assertSnapshotMatches(review, await verifyReviewSources(intent, evidence));
+  const config = await configService.getValidatedConfig();
+  const projectKey = config.defaultFollowupProjectKey;
+  if (!projectKey || payload.targetProjectKey !== projectKey) throw new ValidationError('Use the administrator-configured follow-up project.');
+  // Fetch issue types before claiming so configuration errors are recoverable without an ambiguous write.
+  const issueTypeId = await jira.getTaskIssueTypeId(projectKey);
+  if (!(await repository.setFollowupPendingWithKey(review.id, key, FollowupCreationStatus.PENDING))) {
+    throw new ValidationError('Another request already claimed this action. Refresh to check its outcome.');
+  }
+  const text = followupText(review.id);
+  let created;
+  try {
+    created = await jira.createIssue({ projectKey, ...text, issueTypeName: 'Task', additionalFields: { issuetype: { id: issueTypeId }, labels: [marker] } });
+    await repository.updateReviewDecisionFollowup(review.id, created.id, created.key, FollowupCreationStatus.CREATED);
+  } catch (err) {
+    await repository.markFollowupUncertain(review.id);
+    throw err;
+  }
+  // An audit outage must not turn an accepted external mutation back into an uncertain action.
+  try {
+    await repository.insertAuditLog({ action_type: ActionType.FOLLOWUP_CREATED, entity_type: 'review_decision', entity_id: review.id,
+      actor_account_id: user.accountId, detail: { createdIssueKey: created.key, idempotencyKey: key } });
+  } catch { console.error('followup_audit_failed', { reviewDecisionId: review.id }); }
+  return { success: true, issueId: created.id, issueKey: created.key };
+}
+
+export async function handleGetReviewPackage(payload: any, _context: any): Promise<any> {
+  const { review, intent, deployment, evidence } = await loadAuthorizedReview(payload?.reviewDecisionId);
+  const zone = await repository.getZoneById(deployment.zone_id);
+  const coverageDetail = typeof review.coverage_detail === 'string' ? JSON.parse(review.coverage_detail) : review.coverage_detail;
+  const config = await configService.getValidatedConfig();
+  const procedures = Array.isArray(evidence.metadata?.procedures) ? evidence.metadata.procedures : [];
+  return {
+    reviewDecision: review, changeIntent: intent, deployment, evidence, coverageDetail,
+    responsibleReviewer: { accountId: deployment.owner_account_id || null, displayName: deployment.owner_account_id || 'Unassigned',
+      deploymentIdentifier: deployment.deployment_identifier, zoneName: zone?.name || 'Unknown' },
+    applicableProcedures: procedures, requiresExpertDefinition: procedures.length === 0,
+    proposedFollowup: { targetProjectKey: config.defaultFollowupProjectKey, ...followupText(review.id) },
   };
 }

@@ -1,7 +1,7 @@
 import { useState, useCallback } from 'react';
 import { invoke } from '@forge/bridge';
 
-export const RESOLVER_TIMEOUT_MS = 15000;
+export const RESOLVER_TIMEOUT_MS = 24000;
 
 /**
  * Executes a Forge backend resolver call wrapped in a strict 15s timeout race.

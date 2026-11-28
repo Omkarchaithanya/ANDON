@@ -14,7 +14,10 @@ import * as confluenceService from '../../src/services/confluence.service';
 import * as repository from '../../src/db/repository';
 
 jest.mock('../../src/services/jira.service');
-jest.mock('../../src/services/llm.service');
+jest.mock('../../src/services/llm.service', () => ({
+  extractChangeAttributes: jest.fn(),
+  resolveActiveModel: jest.fn().mockResolvedValue('unit-test-model'),
+}));
 jest.mock('../../src/services/teamwork-graph.service');
 jest.mock('../../src/services/confluence.service');
 jest.mock('../../src/db/repository');

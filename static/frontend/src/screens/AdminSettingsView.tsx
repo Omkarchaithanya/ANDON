@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { invoke } from '@forge/bridge';
+import { IntegrationDiagnostics } from '../components/IntegrationDiagnostics';
 
 interface AdminSettingsViewProps {
   onBack: () => void;
@@ -14,12 +15,15 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isLocalPreview, setIsLocalPreview] = useState(false);
+  const [isAdministrator, setIsAdministrator] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     async function loadCurrentConfig() {
       try {
         const res: any = await invoke('getAppConfig');
         if (res) {
+          setIsAdministrator(res.isAdministrator === true);
           if (res.siteRegistryPageId) setSiteRegistryId(res.siteRegistryPageId);
           if (res.defaultFollowupProjectKey) setProjectKey(res.defaultFollowupProjectKey);
           if (res.reviewerPolicy?.mode) {
@@ -45,6 +49,9 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setSaved(false);
     setError(null);
     try {
       const allowedIds = allowedReviewersText
@@ -65,11 +72,16 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
       setTimeout(() => setSaved(false), 3500);
     } catch (err: any) {
       setError(err?.message || 'Failed to save configuration.');
+    } finally {
+      setSaving(false);
     }
   };
 
+  if (!loadingConfig && !isAdministrator) return <div role="alert"><p>Jira administrator permission is required to configure ANDON.</p>{error && <p>{error}</p>}<button onClick={onBack}>Back</button></div>;
+
   return (
     <div className="admin-settings-view" aria-label="System Administration View" style={{ padding: '4px 0' }}>
+      <IntegrationDiagnostics disabled={loadingConfig || saving} />
       {/* Top Navigation Row */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
         <button
@@ -77,7 +89,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
           onClick={onBack}
           style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', fontSize: '12px', fontWeight: 600, color: '#374151' }}
         >
-          ← Back to Change Intake Lens
+          ← Back to ANDON
         </button>
         <span style={{ fontSize: '11.5px', color: '#6B7280', background: '#FFFFFF', padding: '4px 10px', borderRadius: '4px', border: '1px solid #E5E7EB' }}>
           Atlassian Forge SQL Secure Storage
@@ -140,7 +152,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
       )}
 
       {/* Two-Column Responsive Layout */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '20px', alignItems: 'start' }}>
+      <div className="admin-form-grid">
         {/* Card 1: Enterprise Registry & Routing Parameters */}
         <div className="andon-card" style={{ background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '8px', padding: '24px' }}>
           <div className="card-top-row" style={{ marginBottom: '16px', borderBottom: '1px solid #F3F4F6', paddingBottom: '12px' }}>
@@ -167,16 +179,16 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
 
           <form onSubmit={handleSave} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div className="form-group">
-              <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+              <label htmlFor="andon-siteRegistryId" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
                 Confluence Site Registry Page ID
               </label>
               <input
                 type="text"
                 className="form-input"
-                value={siteRegistryId}
+                id="andon-siteRegistryId" value={siteRegistryId}
                 onChange={(e) => setSiteRegistryId(e.target.value)}
                 placeholder="e.g. Confluence Page ID"
-                disabled={loadingConfig}
+                disabled={loadingConfig || saving}
                 style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
                 required
               />
@@ -186,16 +198,16 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
             </div>
 
             <div className="form-group">
-              <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+              <label htmlFor="andon-projectKey" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
                 Default Follow-up Jira Project Key
               </label>
               <input
                 type="text"
                 className="form-input"
-                value={projectKey}
+                id="andon-projectKey" value={projectKey}
                 onChange={(e) => setProjectKey(e.target.value)}
                 placeholder="e.g. ROBOT"
-                disabled={loadingConfig}
+                disabled={loadingConfig || saving}
                 style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
                 required
               />
@@ -205,14 +217,14 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
             </div>
 
             <div className="form-group">
-              <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+              <label htmlFor="andon-reviewerPolicyMode" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
                 Reviewer Authorization Policy
               </label>
               <select
                 className="form-input"
-                value={reviewerPolicyMode}
+                id="andon-reviewerPolicyMode" value={reviewerPolicyMode}
                 onChange={(e) => setReviewerPolicyMode(e.target.value as 'configured_list' | 'owner_only')}
-                disabled={loadingConfig}
+                disabled={loadingConfig || saving}
                 style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px', background: '#FFFFFF' }}
               >
                 <option value="configured_list">Configured List (Designated reviewer account IDs)</option>
@@ -225,16 +237,16 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
 
             {reviewerPolicyMode === 'configured_list' && (
               <div className="form-group">
-                <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+                <label htmlFor="andon-allowedReviewersText" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
                   Allowed Reviewer Account IDs (Comma-separated)
                 </label>
                 <input
                   type="text"
                   className="form-input"
-                  value={allowedReviewersText}
+                  id="andon-allowedReviewersText" value={allowedReviewersText}
                   onChange={(e) => setAllowedReviewersText(e.target.value)}
                   placeholder="e.g. 557058:..., 712020:..."
-                  disabled={loadingConfig}
+                  disabled={loadingConfig || saving}
                   style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
                 />
                 <span style={{ fontSize: '11px', color: '#6B7280', marginTop: '4px', display: 'block' }}>
@@ -247,7 +259,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={loadingConfig}
+                disabled={loadingConfig || saving}
                 style={{
                   background: '#2563EB',
                   color: '#FFFFFF',
@@ -259,14 +271,14 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
                   cursor: loadingConfig ? 'not-allowed' : 'pointer',
                 }}
               >
-                Save Settings
+                {saving ? 'Saving settings…' : 'Save Settings'}
               </button>
             </div>
           </form>
         </div>
 
         {/* Card 2: Deployment & Baseline Registration Form */}
-        <RegisterDeploymentCard onRegistered={() => setSaved(true)} />
+        {!loadingConfig && <RegisterDeploymentCard onRegistered={() => setSaved(true)} />}
       </div>
     </div>
   );
@@ -282,7 +294,7 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
   const [deploymentIdentifier, setDeploymentIdentifier] = useState('');
   const [commissioningPageId, setCommissioningPageId] = useState('');
   const [attributeName, setAttributeName] = useState('surface_finish');
-  const [attributeValue, setAttributeValue] = useState('matte_epoxy');
+  const [attributeValue, setAttributeValue] = useState('');
   const [quotedText, setQuotedText] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -346,7 +358,7 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
 
       <p style={{ fontSize: '12.5px', color: '#4B5563', margin: '0 0 16px 0', lineHeight: 1.5 }}>
         Registers an autonomous robotics deployment, facility zone, and commissioning baseline into Forge SQL.
-        If a Confluence page ID is provided, quotes must be exact substrings.
+        A current Confluence baseline page and verbatim source quotes are required. Configure the site registry first.
       </p>
 
       {successMsg && (
@@ -375,13 +387,13 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
       <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div className="form-group">
-            <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+            <label htmlFor="andon-siteName" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
               Facility Site Name
             </label>
             <input
               type="text"
               className="form-input"
-              value={siteName}
+              id="andon-siteName" value={siteName}
               onChange={(e) => setSiteName(e.target.value)}
               placeholder="e.g. Factory Site"
               style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
@@ -389,13 +401,13 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
             />
           </div>
           <div className="form-group">
-            <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+            <label htmlFor="andon-zoneName" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
               Zone Name
             </label>
             <input
               type="text"
               className="form-input"
-              value={zoneName}
+              id="andon-zoneName" value={zoneName}
               onChange={(e) => setZoneName(e.target.value)}
               placeholder="e.g. Assembly Bay 1"
               style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
@@ -406,13 +418,13 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div className="form-group">
-            <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+            <label htmlFor="andon-deploymentIdentifier" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
               Deployment Identifier
             </label>
             <input
               type="text"
               className="form-input"
-              value={deploymentIdentifier}
+              id="andon-deploymentIdentifier" value={deploymentIdentifier}
               onChange={(e) => setDeploymentIdentifier(e.target.value)}
               placeholder="e.g. Robot Fleet Unit"
               style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
@@ -420,13 +432,16 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
             />
           </div>
           <div className="form-group">
-            <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
-              Baseline Confluence Page ID (Optional)
+            <label htmlFor="andon-commissioningPageId" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+              Baseline Confluence Page ID
             </label>
             <input
               type="text"
               className="form-input"
-              value={commissioningPageId}
+              id="andon-commissioningPageId" value={commissioningPageId}
+              required
+              pattern="[0-9]+"
+              inputMode="numeric"
               onChange={(e) => setCommissioningPageId(e.target.value)}
               placeholder="e.g. Commissioning Page ID"
               style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
@@ -436,13 +451,13 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
           <div className="form-group">
-            <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+            <label htmlFor="andon-attributeName" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
               Operating Attribute
             </label>
             <input
               type="text"
               className="form-input"
-              value={attributeName}
+              id="andon-attributeName" value={attributeName}
               onChange={(e) => setAttributeName(e.target.value)}
               placeholder="e.g. surface_finish"
               style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
@@ -450,13 +465,13 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
             />
           </div>
           <div className="form-group">
-            <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+            <label htmlFor="andon-attributeValue" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
               Declared Baseline Value
             </label>
             <input
               type="text"
               className="form-input"
-              value={attributeValue}
+              id="andon-attributeValue" value={attributeValue}
               onChange={(e) => setAttributeValue(e.target.value)}
               placeholder="e.g. matte_epoxy"
               style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px' }}
@@ -466,13 +481,14 @@ const RegisterDeploymentCard: React.FC<RegisterDeploymentCardProps> = ({ onRegis
         </div>
 
         <div className="form-group">
-          <label style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
+          <label htmlFor="andon-quotedText" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#374151', marginBottom: '4px' }}>
             Verbatim Commissioning Quote / Excerpt
           </label>
           <textarea
             className="form-input"
             rows={3}
-            value={quotedText}
+            id="andon-quotedText" value={quotedText}
+            required
             onChange={(e) => setQuotedText(e.target.value)}
             placeholder="Verbatim quote from the Confluence commissioning page establishing this baseline..."
             style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #D1D5DB', borderRadius: '6px', resize: 'vertical' }}

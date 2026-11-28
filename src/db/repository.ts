@@ -4,6 +4,8 @@
  */
 
 import api, { sql } from '@forge/sql';
+import { createHash } from 'crypto';
+import { ValidationError } from '../utils/errors';
 import {
   Site,
   CreateSiteInput,
@@ -118,9 +120,9 @@ export async function getSiteByConfluencePageId(pageId: string): Promise<Site | 
 }
 
 export async function insertSite(input: CreateSiteInput): Promise<Site> {
-  const id = generateId();
+  const id = createHash('sha256').update('site:' + input.confluence_page_id).digest('hex');
   const metaStr = safeJsonStringify(input.metadata);
-  await executeSql(SITES_QUERIES.insert, [
+  await executeSql(SITES_QUERIES.insert + ' ON DUPLICATE KEY UPDATE id = id', [
     id,
     input.name,
     input.confluence_page_id || null,
@@ -180,9 +182,9 @@ export async function getAllZones(): Promise<Zone[]> {
 }
 
 export async function insertZone(input: CreateZoneInput): Promise<Zone> {
-  const id = generateId();
+  const id = createHash('sha256').update('zone:' + input.site_id + ':' + input.name.trim().toLowerCase()).digest('hex');
   const metaStr = safeJsonStringify(input.metadata);
-  await executeSql(ZONES_QUERIES.insert, [
+  await executeSql(ZONES_QUERIES.insert + ' ON DUPLICATE KEY UPDATE id = id', [
     id,
     input.site_id,
     input.name,
@@ -225,9 +227,9 @@ export async function getDeploymentsByZoneId(zoneId: string): Promise<Deployment
 }
 
 export async function insertDeployment(input: CreateDeploymentInput): Promise<Deployment> {
-  const id = generateId();
+  const id = createHash('sha256').update('deployment:' + input.zone_id + ':' + input.deployment_identifier.trim().toLowerCase()).digest('hex');
   const metaStr = safeJsonStringify(input.metadata);
-  await executeSql(DEPLOYMENTS_QUERIES.insert, [
+  await executeSql(DEPLOYMENTS_QUERIES.insert + ' ON DUPLICATE KEY UPDATE id = id', [
     id,
     input.zone_id,
     input.deployment_identifier,
@@ -393,11 +395,15 @@ export async function updateEvidenceRevisionStatus(
   await executeSql(EVIDENCE_REVISIONS_QUERIES.updateStatus, [status, reason || null, id]);
 }
 
+export async function publishEvidence(deploymentId: string, evidenceId: string): Promise<void> {
+  await executeSql("UPDATE evidence_revisions SET status = CASE WHEN id = ? THEN 'current' ELSE 'superseded' END, updated_at = NOW() WHERE deployment_id = ?", [evidenceId, deploymentId]);
+}
+
 export async function insertEvidenceRevision(input: CreateEvidenceRevisionInput): Promise<EvidenceRevision> {
-  const id = generateId();
+  const id = createHash('sha256').update(JSON.stringify([input.deployment_id, input.confluence_page_id, input.confluence_page_version, input.declared_scope, input.source_quoted_text])).digest('hex');
   const scopeStr = typeof input.declared_scope === 'string' ? input.declared_scope : JSON.stringify(input.declared_scope);
   const metaStr = safeJsonStringify(input.metadata);
-  await executeSql(EVIDENCE_REVISIONS_QUERIES.insert, [
+  await executeSql(EVIDENCE_REVISIONS_QUERIES.insert + ' ON DUPLICATE KEY UPDATE id = id', [
     id,
     input.deployment_id,
     input.evidence_type,
@@ -507,8 +513,8 @@ export async function getChangeIntentByIdempotencyKey(key: string): Promise<Chan
 }
 
 export async function insertChangeIntent(input: CreateChangeIntentInput): Promise<ChangeIntent> {
-  const id = generateId();
-  await executeSql(CHANGE_INTENTS_QUERIES.insert, [
+  const id = input.idempotency_key ? createHash('sha256').update(input.idempotency_key).digest('hex') : generateId();
+  await executeSql(CHANGE_INTENTS_QUERIES.insert + ' ON DUPLICATE KEY UPDATE id = id', [
     id,
     input.jira_issue_id,
     input.jira_issue_key,
@@ -528,6 +534,8 @@ export async function insertChangeIntent(input: CreateChangeIntentInput): Promis
     input.dismissed_at || null,
     input.dismissal_reason || null,
     input.idempotency_key || null,
+    input.deployment_id || null,
+    input.baseline_evidence_id || null,
   ]);
   return (await getChangeIntentById(id))!;
 }
@@ -537,11 +545,17 @@ export async function updateChangeIntentStatus(id: string, status: string): Prom
 }
 
 export async function confirmChangeIntent(id: string, confirmedBy: string): Promise<void> {
-  await executeSql(CHANGE_INTENTS_QUERIES.confirm, [confirmedBy, id]);
+  await executeSql("UPDATE change_intents SET discovery_status = 'confirmed', confirmed_by = ?, confirmed_at = NOW(), updated_at = NOW() WHERE id = ? AND discovery_status = 'confirming'", [confirmedBy, id]);
+}
+
+export async function claimConfirmation(id: string, actor: string): Promise<boolean> {
+  const result = await executeSql("UPDATE change_intents SET discovery_status = 'confirming', confirmed_by = ?, updated_at = NOW() WHERE id = ? AND discovery_status = 'candidate'", [actor, id]);
+  return result.rows?.affectedRows === 1;
 }
 
 export async function dismissChangeIntent(id: string, dismissedBy: string, reason: string): Promise<void> {
-  await executeSql(CHANGE_INTENTS_QUERIES.dismiss, [dismissedBy, reason, id]);
+  const result = await executeSql("UPDATE change_intents SET discovery_status = 'dismissed', dismissed_by = ?, dismissed_at = NOW(), dismissal_reason = ?, updated_at = NOW() WHERE id = ? AND discovery_status = 'candidate'", [dismissedBy, reason, id]);
+  if (result.rows?.affectedRows !== 1) throw new ValidationError('Candidate changed during dismissal. Reload before continuing.');
 }
 
 // ---------------------------------------------------------------------------
@@ -574,8 +588,8 @@ export async function getReviewDecisionById(id: string): Promise<ReviewDecision 
   return dec;
 }
 
-export async function getAllReviewDecisions(): Promise<ReviewDecision[]> {
-  const result = await executeSql(REVIEW_DECISIONS_QUERIES.findAll);
+export async function getAllReviewDecisions(offset = 0): Promise<ReviewDecision[]> {
+  const result = await executeSql(REVIEW_DECISIONS_QUERIES.findAll, [offset]);
   return (result.rows || []).map((row: any) => {
     const dec: ReviewDecision = mapRow(row, [
       'id',
@@ -727,19 +741,20 @@ export async function setFollowupPendingWithKey(
   id: string,
   idempotencyKey: string,
   status: FollowupCreationStatus
-): Promise<void> {
-  await executeSql(REVIEW_DECISIONS_QUERIES.setFollowupPendingWithKey, [
+): Promise<boolean> {
+  const result = await executeSql(REVIEW_DECISIONS_QUERIES.setFollowupPendingWithKey, [
     idempotencyKey,
     status,
     id,
   ]);
+  return result.rows?.affectedRows === 1;
 }
 
 export async function insertReviewDecision(input: CreateReviewDecisionInput): Promise<ReviewDecision> {
-  const id = generateId();
+  const id = createHash('sha256').update('review:' + input.change_intent_id).digest('hex');
   const detailStr = safeJsonStringify(input.coverage_detail);
   const snapshotStr = safeJsonStringify(input.source_versions_at_review);
-  await executeSql(REVIEW_DECISIONS_QUERIES.insert, [
+  await executeSql(REVIEW_DECISIONS_QUERIES.insert + ' ON DUPLICATE KEY UPDATE id = id', [
     id,
     input.change_intent_id,
     input.deployment_id,

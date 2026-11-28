@@ -8,5 +8,12 @@ andon/
 .forge/
 *.zip
 filelist.txt
+test-results.json
+.private-local/
+artifacts/
+.env
+.env.*
+!.env.example
+coverage/
 
 

@@ -18,13 +18,14 @@ export const FloorPlanLocator: React.FC<FloorPlanLocatorProps> = ({
 
   return (
     <div className="facility-map-card-content">
+      <p>Relationship diagram only. A measured facility floorplan has not been supplied.</p>
       {/* Schematic Map Layout */}
       <div className="map-schematic-wrapper">
         <svg
           viewBox="0 0 460 160"
           className="facility-map-svg"
           role="img"
-          aria-label={`Facility architectural map for ${siteName}, zone: ${displayZone}, deployment: ${displayDeployment}`}
+          aria-label={`Relationship diagram for ${siteName}, zone: ${displayZone}, deployment: ${displayDeployment}; not a measured floorplan`}
         >
           <defs>
             <filter id="zoneGlow" x="-10%" y="-10%" width="120%" height="120%">

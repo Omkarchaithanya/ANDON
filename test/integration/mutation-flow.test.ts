@@ -1,53 +1,33 @@
-import { handleApproveFollowup } from '../../src/resolvers/mutation.resolver';
-import { FollowupCreationStatus } from '../../src/models/enums';
-
-jest.mock('../../src/services/authorization.service', () => ({
-  getCurrentUser: jest.fn().mockResolvedValue({ accountId: 'user-jane-smith', displayName: 'Jane Smith' }),
-  canApproveFollowup: jest.fn().mockResolvedValue(true),
-}));
-
-jest.mock('../../src/services/staleness.service', () => ({
-  checkSourceStaleness: jest.fn().mockResolvedValue({ isStale: false }),
-}));
-
-jest.mock('../../src/services/jira.service', () => ({
-  createIssue: jest.fn().mockResolvedValue({
-    id: 'issue-robot-456',
-    key: 'ROBOT-456',
-  }),
-}));
-
-jest.mock('../../src/db/repository', () => ({
-  getReviewDecisionById: jest.fn().mockResolvedValue({
-    id: 'rd-123',
-    change_intent_id: 'ci-123',
-    deployment_id: 'deploy-amr-12',
-    evidence_revision_id: 'ev-123',
-  }),
-  getFollowupByIdempotencyKey: jest.fn().mockResolvedValue(null),
-  getEvidenceRevisionById: jest.fn().mockResolvedValue({
-    confluence_page_id: 'conf-123',
-    confluence_page_version: 3,
-  }),
-  updateReviewDecisionFollowup: jest.fn().mockResolvedValue(undefined),
-  setFollowupPendingWithKey: jest.fn().mockResolvedValue(undefined),
-  insertAuditLog: jest.fn().mockResolvedValue(undefined),
-}));
-
-describe('Mutation Flow Integration', () => {
-  it('creates approved Jira follow-up with idempotency and audit trail', async () => {
-    const result = await handleApproveFollowup(
-      {
-        reviewDecisionId: 'rd-123',
-        targetProjectKey: 'ROBOT',
-        summary: '[ANDON Review] AMR-12 - surface_finish change in Aisle 7',
-        description: 'Prospective coverage gap identified.',
-      },
-      {}
-    );
-
-    expect(result.success).toBe(true);
-    expect(result.issueKey).toBe('ROBOT-456');
-  });
+import { handleGetReviewPackage } from '../../src/resolvers/mutation.resolver';
+import { handleGetEvidenceRedline } from '../../src/resolvers/comparison.resolver';
+import * as repository from '../../src/db/repository';
+import * as auth from '../../src/services/authorization.service';
+import * as confluence from '../../src/services/confluence.service';
+import * as staleness from '../../src/services/staleness.service';
+import * as config from '../../src/services/config.service';
+import { reviewFixture, configureReviewMocks } from '../fixtures/review-workflow';
+jest.mock('../../src/db/repository');
+jest.mock('../../src/services/authorization.service');
+jest.mock('../../src/services/confluence.service');
+jest.mock('../../src/services/staleness.service');
+jest.mock('../../src/services/config.service');
+beforeEach(() => { jest.resetAllMocks(); configureReviewMocks(repository, auth, confluence, staleness, reviewFixture()); (config.getValidatedConfig as jest.Mock).mockResolvedValue({ defaultFollowupProjectKey: 'ENG' }); });
+it('returns the authorized current review package', async () => {
+  const result = await handleGetReviewPackage({ reviewDecisionId: 'review' }, {});
+  expect(result.reviewDecision.id).toBe('review');
+  expect(result.proposedFollowup.description).not.toContain('matte epoxy');
 });
-
+it('denies the entire package if a source permission was revoked', async () => {
+  (auth.canAccessSource as jest.Mock).mockImplementation(async (_actor, _type, id) => id !== '200');
+  await expect(handleGetReviewPackage({ reviewDecisionId: 'review' }, {})).rejects.toThrow('permission');
+});
+it('denies redline rather than leaking condition rows after revocation', async () => {
+  (auth.canAccessSource as jest.Mock).mockImplementation(async (_actor, _type, id) => id !== '200');
+  await expect(handleGetEvidenceRedline({ changeIntentId: 'intent' }, {})).rejects.toThrow('permission');
+});
+it('returns actual deployment ID and checked-at status', async () => {
+  const result = await handleGetEvidenceRedline({ changeIntentId: 'intent' }, {});
+  expect(result.deployment.id).toBe('dep');
+  expect(result.isStale).toBe(false);
+  expect(result.checkedAt).toBeTruthy();
+});

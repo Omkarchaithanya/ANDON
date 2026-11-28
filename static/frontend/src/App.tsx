@@ -22,6 +22,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 
 import './styles/globals.css';
 import './styles/theme.css';
+import './styles/robotics.css';
 
 export function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>(Screen.CHANGE_LENS);
@@ -35,7 +36,7 @@ export function App() {
         view.getContext().then((ctx: any) => {
           if (
             ctx?.moduleKey === 'andon-global-page' ||
-            ctx?.extension?.type === 'jira:globalPage'
+            ctx?.extension?.type === 'jira:globalPage' || ctx?.extension?.type === 'jira:projectPage'
           ) {
             setIsGlobalPage(true);
           }
@@ -51,7 +52,7 @@ export function App() {
   if (isGlobalPage) {
     return (
       <ErrorBoundary fallbackTitle="Global Facility View Error">
-        <FacilityGlobalView />
+        <div className="andon-dashboard-shell"><div className="andon-main-wrapper"><PageHeader global currentScreen={currentScreen} onSelectScreen={setCurrentScreen} /><main className="andon-content-body">{currentScreen === Screen.ADMINISTRATION ? <AdminSettingsView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} /> : <FacilityGlobalView />}</main><StatusFooter /></div></div>
       </ErrorBoundary>
     );
   }

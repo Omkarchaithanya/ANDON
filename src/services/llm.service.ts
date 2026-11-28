@@ -21,6 +21,7 @@ import { ExtractionProposal } from '../models/entities';
 import { ExternalApiError, ValidationError } from '../utils/errors';
 import { isNonEmptyString } from '../utils/validation';
 import { verifyExactQuote } from '../utils/quote-verifier';
+import { defaultConditionRegistry } from '../domain/condition-registry';
 
 // ---------------------------------------------------------------------------
 // Types & Zod Schemas
@@ -154,28 +155,21 @@ Respond ONLY with valid JSON:
 // ---------------------------------------------------------------------------
 
 export async function resolveActiveModel(): Promise<string> {
-  try {
-    if (typeof (forgeLlm as any).list === 'function') {
-      const modelList = await (forgeLlm as any).list();
-      const activeClaude = modelList?.models?.find(
-        (m: any) => m.status === 'active' && m.model?.includes('claude')
-      );
-      if (activeClaude?.model) {
-        return activeClaude.model;
-      }
-    }
-  } catch {
-    // Ignore and fallback
-  }
-  return 'claude-sonnet-4-6';
+  const modelList = await forgeLlm.list();
+  const active = modelList.models.filter(m => m.status.toLowerCase() === 'active' && m.model.includes('claude'));
+  const configured = process.env.ANDON_LLM_MODEL;
+  const selected = configured ? active.find(m => m.model === configured) : active.find(m => m.model.includes('sonnet')) || active[0];
+  if (!selected) throw new ExternalApiError('No active permitted model is available. Check Forge LLM configuration.');
+  return selected.model;
 }
 
 async function callLlmAndParse<T>(
   systemPrompt: string,
   userMessage: string,
-  schema: z.ZodType<T>
+  schema: z.ZodType<T>,
+  selectedModel?: string
 ): Promise<T> {
-  const modelId = await resolveActiveModel();
+  const modelId = selectedModel || await resolveActiveModel();
   let lastError: Error | null = null;
 
   // Max 2 retries (total 3 attempts)
@@ -184,13 +178,8 @@ async function callLlmAndParse<T>(
       let rawResponse: string = '';
 
       if (typeof (forgeLlm as any).chat === 'function') {
-        const omitTemp =
-          modelId.includes('-5') ||
-          modelId.includes('4-7') ||
-          modelId.includes('4-8') ||
-          modelId.includes('opus-4');
 
-        const response = await (forgeLlm as any).chat({
+        const response = await forgeLlm.chat({
           model: modelId,
           messages: [
             {
@@ -202,7 +191,7 @@ async function callLlmAndParse<T>(
               content: [{ type: 'text', text: userMessage }],
             },
           ],
-          ...(omitTemp ? {} : { temperature: 0 }),
+          // Sampling options differ by model; omit optional controls for SDK compatibility.
         });
 
         const choice = response?.choices?.[0];
@@ -253,7 +242,8 @@ function clampConfidence(value: unknown): number {
 // ---------------------------------------------------------------------------
 
 export async function extractChangeAttributes(
-  issueText: string
+  issueText: string,
+  selectedModel?: string
 ): Promise<ExtractedChange> {
   if (!isNonEmptyString(issueText)) {
     throw new ValidationError('issueText must be a non-empty string');
@@ -267,9 +257,10 @@ ${issueText}
 ---`;
 
   const parsed = await callLlmAndParse(
-    EXTRACTION_SYSTEM_PROMPT,
+    EXTRACTION_SYSTEM_PROMPT + '\n' + defaultConditionRegistry.buildParametrizedExtractionPrompt(),
     userMessage,
-    ExtractedChangeZod
+    ExtractedChangeZod,
+    selectedModel
   );
 
   // NFKC exact substring quote verification against the fetched issueText
@@ -300,6 +291,14 @@ ${issueText}
     confidence: clampConfidence(parsed.confidence),
     reasoning: parsed.reasoning || 'No reasoning provided',
   };
+
+  if (result.attribute && result.proposedValue) {
+    const normalized = defaultConditionRegistry.resolveAllowedValue(result.attribute, result.proposedValue);
+    if (!normalized || !verifiedValueQuote) throw new ValidationError('Extraction must use a supported value and an exact source quote.');
+    result.proposedValue = normalized;
+  }
+  if (result.location && !verifyExactQuote(issueText, result.location).verified) throw new ValidationError('Extracted location does not occur in the source.');
+  if (result.timing && !verifyExactQuote(issueText, result.timing).verified) result.timing = null;
 
   return result;
 }

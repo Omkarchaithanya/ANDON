@@ -6,6 +6,7 @@
 /** Discovery status for candidate change intents discovered from Jira issues */
 export enum DiscoveryStatus {
   CANDIDATE = 'candidate',
+  CONFIRMING = 'confirming',
   CONFIRMED = 'confirmed',
   DISMISSED = 'dismissed',
   STALE = 'stale',

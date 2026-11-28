@@ -1,420 +1,95 @@
-/**
- * @module brain
- * @description Bounded Single-Loop Architecture for ANDON:
- *   INTAKE (LLM, no tools)
- *   → CONTEXT (Teamwork Graph, no LLM)
- *   → GROUND (Exact NFKC Quote Verification, no LLM)
- *   → COMPARE (Deterministic Scope Comparison Engine)
- *   → PACKAGE (Human Qualified Reviewer Gate)
- *
- * Invariant: The LLM only proposes during INTAKE; it possesses zero mutation tools.
- * Invariant: Absence of a graph path means "Unknown: Graph returned nothing. That is not the same as no relationship."
- * Invariant: Registry rows come ONLY from configured Confluence site registry. No model auto-creation.
- * Invariant: Quotes must be exact NFKC substrings; unverified quotes drop the claim.
- */
-
-import { extractChangeAttributes, resolveActiveModel } from '../services/llm.service';
+import { extractChangeAttributes, ExtractedChange, resolveActiveModel } from '../services/llm.service';
 import { getLinkedConfluencePages } from '../services/teamwork-graph.service';
-import { getPageWithVersion, extractPlainText } from '../services/confluence.service';
+import { getPageWithVersion } from '../services/confluence.service';
 import { verifyExactQuote } from '../utils/quote-verifier';
-import { evaluateCoverage, ProposedCondition } from '../services/scope-comparison.service';
+import { evaluateCoverage } from '../services/scope-comparison.service';
 import { getIssue } from '../services/jira.service';
 import { DeclaredScope } from '../models/entities';
 import { DiscoveryStatus } from '../models/enums';
-import { computeFingerprint, computeJiraIssueFingerprint } from '../utils/content-fingerprint';
+import { computeJiraIssueFingerprint } from '../utils/content-fingerprint';
 import { adfToPlainText } from '../utils/adf';
-import { CONFIG_KEYS } from '../services/config.service';
-import * as idempotencyService from '../services/idempotency.service';
+import { getValidatedConfig } from '../services/config.service';
+import { selectCurrentEvidence } from '../services/access.service';
 import * as repository from '../db/repository';
+import { createHash } from 'crypto';
 
-export enum PipelineStep {
-  INTAKE = 'INTAKE',
-  CONTEXT = 'CONTEXT',
-  GROUND = 'GROUND',
-  COMPARE = 'COMPARE',
-  PACKAGE = 'PACKAGE',
-}
-
+export enum PipelineStep { INTAKE = 'INTAKE', CONTEXT = 'CONTEXT', GROUND = 'GROUND', COMPARE = 'COMPARE', PACKAGE = 'PACKAGE' }
 export interface PipelineResult {
-  status: 'COMPLETED' | 'UNKNOWN' | 'NO_CHANGE_FOUND';
-  stepReached: PipelineStep;
-  reason?: string;
-  model: string;
-  extraction: {
-    attribute: string | null;
-    proposedValue: string | null;
-    location: string | null;
-    quote: string | null;
-  } | null;
-  quoteVerified: boolean;
-  linkedPageCount: number;
-  coverageResult: string | null;
-  changeIntentId: string | null;
+  status: 'COMPLETED' | 'UNKNOWN' | 'NO_CHANGE_FOUND'; stepReached: PipelineStep; reason?: string; model: string;
+  extraction: { attribute: string | null; proposedValue: string | null; location: string | null; quote: string | null } | null;
+  baselineQuote?: string | null;
+  quoteVerified: boolean; linkedPageCount: number; coverageResult: string | null; changeIntentId: string | null;
   details?: Record<string, unknown>;
 }
 
-/**
- * Executes the bounded single-loop pipeline for a Jira issue.
- */
 export async function executeBoundedPipeline(
-  issueKeyOrId: string,
-  preloadedGraphPages?: Array<{ id: string; title: string }>,
-  cloudId?: string
+  issueKeyOrId: string, preloadedGraphPages?: Array<{ id: string; title: string }>, cloudId?: string,
+  preloadedExtraction?: { extraction: ExtractedChange; model: string; fingerprint: string },
 ): Promise<PipelineResult> {
-  // -------------------------------------------------------------------------
-  // Step 1: INTAKE (LLM extraction, zero tools)
-  // -------------------------------------------------------------------------
-  const model = await resolveActiveModel();
-
-  const issue = await getIssue(issueKeyOrId);
-  const issueSummary = issue.fields?.summary || (issue as any).summary || '';
-  const rawDescription = issue.fields?.description ?? (issue as any).description;
-  const plainDescription = adfToPlainText(rawDescription);
-  const issueText = plainDescription ? `${issueSummary}\n${plainDescription}`.trim() : issueSummary.trim();
-
-  let extraction;
+  const result: PipelineResult = { status: 'UNKNOWN', stepReached: PipelineStep.INTAKE, model: preloadedExtraction?.model || '',
+    extraction: null, quoteVerified: false, linkedPageCount: 0, coverageResult: null, changeIntentId: null };
   try {
-    extraction = await extractChangeAttributes(issueText);
-  } catch (err: any) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.INTAKE,
-      reason: `LLM extraction failed: ${err?.message || 'unknown error'}`,
-      model,
-      extraction: null,
-      quoteVerified: false,
-      linkedPageCount: 0,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  if (!extraction || !extraction.attribute || !extraction.proposedValue) {
-    return {
-      status: 'NO_CHANGE_FOUND',
-      stepReached: PipelineStep.INTAKE,
-      reason: 'No clear physical attribute change identified in issue text.',
-      model,
-      extraction: extraction
-        ? {
-            attribute: extraction.attribute || null,
-            proposedValue: extraction.proposedValue || null,
-            location: extraction.location || null,
-            quote: extraction.valueQuote || extraction.attributeQuote || null,
-          }
-        : null,
-      quoteVerified: false,
-      linkedPageCount: 0,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  const extractionResult = {
-    attribute: extraction.attribute,
-    proposedValue: extraction.proposedValue,
-    location: extraction.location || null,
-    quote: extraction.valueQuote || extraction.attributeQuote || null,
-  };
-
-  // -------------------------------------------------------------------------
-  // Step 2: CONTEXT (Teamwork Graph traversal & Page Body fetch, no LLM)
-  // -------------------------------------------------------------------------
-  const siteRegistryKey = CONFIG_KEYS?.SITE_REGISTRY_PAGE_ID || 'SITE_REGISTRY_PAGE_ID';
-  const siteConfig =
-    (await repository.getAppConfig(siteRegistryKey)) ||
-    (await repository.getAppConfig('site_registry_page_id'));
-  if (!siteConfig) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.CONTEXT,
-      reason: 'No site registry page is configured. Please configure SITE_REGISTRY_PAGE_ID.',
-      model,
-      extraction: extractionResult,
-      quoteVerified: false,
-      linkedPageCount: 0,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  // Fetch actual site registry page body
-  let registryPageText = '';
-  try {
-    const regPage = await getPageWithVersion(siteConfig);
-    registryPageText = regPage.content || '';
-  } catch (regErr: any) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.CONTEXT,
-      reason: `Could not retrieve site registry page (${siteConfig}): ${regErr?.message}`,
-      model,
-      extraction: extractionResult,
-      quoteVerified: false,
-      linkedPageCount: 0,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  let linkedPages: Array<{ id: string; title: string }> = preloadedGraphPages || [];
-  if (!preloadedGraphPages) {
-    try {
-      linkedPages = await getLinkedConfluencePages(siteConfig, cloudId);
-    } catch (graphErr: any) {
-      return {
-        status: 'UNKNOWN',
-        stepReached: PipelineStep.CONTEXT,
-        reason: `Graph returned error (${graphErr?.message}). That is not the same as no relationship.`,
-        model,
-        extraction: extractionResult,
-        quoteVerified: false,
-        linkedPageCount: 0,
-        coverageResult: null,
-        changeIntentId: null,
-      };
+    const issue = await getIssue(issueKeyOrId);
+    const text = [issue.fields.summary, adfToPlainText(issue.fields.description)].filter(Boolean).join('\n');
+    const fingerprint = computeJiraIssueFingerprint(issue.fields.summary, issue.fields.description);
+    if (preloadedExtraction && preloadedExtraction.fingerprint !== fingerprint) throw new Error('Ticket changed during extraction. Run discovery again.');
+    const extraction = preloadedExtraction?.extraction || await extractChangeAttributes(text);
+    result.model = preloadedExtraction?.model || await resolveActiveModel();
+    result.extraction = { attribute: extraction.attribute, proposedValue: extraction.proposedValue, location: extraction.location, quote: extraction.valueQuote };
+    if (!extraction.attribute || !extraction.proposedValue) {
+      result.reason = 'No grounded physical condition change was extracted. Clarify the work request.';
+      return result;
     }
-  }
-
-  if (!linkedPages || linkedPages.length === 0) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.CONTEXT,
-      reason: 'Graph returned nothing. That is not the same as no relationship.',
-      model,
-      extraction: extractionResult,
-      quoteVerified: false,
-      linkedPageCount: 0,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  // Resolve zone from registry only
-  if (!extraction.location) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.CONTEXT,
-      reason: 'No physical location/zone found in work request.',
-      model,
-      extraction: extractionResult,
-      quoteVerified: false,
-      linkedPageCount: linkedPages.length,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  const locationName = extraction.location.trim();
-  const locationInRegistry = registryPageText.toLowerCase().includes(locationName.toLowerCase());
-  const matchedZone = await repository.getZoneByName(locationName);
-
-  if (!matchedZone && !locationInRegistry) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.CONTEXT,
-      reason: `Location "${locationName}" is neither registered nor present in Confluence site registry (Page ${siteConfig}).`,
-      model,
-      extraction: extractionResult,
-      quoteVerified: false,
-      linkedPageCount: linkedPages.length,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  if (!matchedZone) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.CONTEXT,
-      reason: `Location "${locationName}" found on registry page but lacks formal database deployment mapping.`,
-      model,
-      extraction: extractionResult,
-      quoteVerified: false,
-      linkedPageCount: linkedPages.length,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  const deployments = await repository.getDeploymentsByZoneId(matchedZone.id);
-  const matchedDeployment = deployments.find((d) => d.status === 'active');
-
-  if (!matchedDeployment) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.CONTEXT,
-      reason: `No active robot deployment recorded in zone "${matchedZone.name}".`,
-      model,
-      extraction: extractionResult,
-      quoteVerified: false,
-      linkedPageCount: linkedPages.length,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  // Fetch actual bodies for linked pages in parallel to verify commissioning quotes (C19 & C18)
-  const pageFetchResults = await Promise.allSettled(
-    linkedPages.map((lp) => getPageWithVersion(lp.id))
-  );
-  const linkedPageMap = new Map<string, string>();
-  pageFetchResults.forEach((res, idx) => {
-    if (res.status === 'fulfilled' && res.value?.content) {
-      linkedPageMap.set(linkedPages[idx].id, res.value.content);
+    result.stepReached = PipelineStep.GROUND;
+    if (!extraction.valueQuote || !verifyExactQuote(text, extraction.valueQuote).verified || !extraction.location || !verifyExactQuote(text, extraction.location).verified) {
+      throw new Error('The proposed value and location must be grounded in the ticket.');
     }
-  });
-
-  // -------------------------------------------------------------------------
-  // Step 3: GROUND (Exact NFKC quote verification, no LLM)
-  // -------------------------------------------------------------------------
-  let verifiedQuote: string | null = null;
-  if (extraction.valueQuote) {
-    const check = verifyExactQuote(issueText, extraction.valueQuote);
-    if (check.verified) {
-      verifiedQuote = extraction.valueQuote;
+    result.quoteVerified = true;
+    result.stepReached = PipelineStep.CONTEXT;
+    const config = await getValidatedConfig();
+    // Independent current-user reads overlap; both must succeed before proceeding.
+    const [registryPage, linked] = await Promise.all([
+      getPageWithVersion(config.siteRegistryPageId),
+      preloadedGraphPages ? Promise.resolve(preloadedGraphPages) : getLinkedConfluencePages(config.siteRegistryPageId, cloudId),
+    ]);
+    result.linkedPageCount = linked.length;
+    if (!linked.length) throw new Error('Graph returned nothing. That is not the same as no relationship.');
+    const site = await repository.getSiteByConfluencePageId(config.siteRegistryPageId);
+    if (!site || !verifyExactQuote(registryPage.content, extraction.location).verified) throw new Error('Location is not verified in the configured site registry.');
+    const zones = (await repository.getZonesBySiteId(site.id)).filter(z => z.name.normalize('NFKC').toLowerCase() === extraction.location!.normalize('NFKC').trim().toLowerCase());
+    if (zones.length !== 1) throw new Error('Location mapping is missing or ambiguous. Configure a unique zone.');
+    const deployments = (await repository.getDeploymentsByZoneId(zones[0].id)).filter(d => d.status === 'active');
+    if (deployments.length !== 1) throw new Error('Zone mapping must identify exactly one active deployment.');
+    const deployment = deployments[0];
+    const evidence = selectCurrentEvidence(await repository.getEvidenceRevisionsByDeploymentId(deployment.id));
+    if (!evidence.confluence_page_id || !linked.some(p => p.id === evidence.confluence_page_id)) throw new Error('The baseline is not linked from the registry in the accessible live graph.');
+    result.stepReached = PipelineStep.GROUND;
+    const baseline = await getPageWithVersion(evidence.confluence_page_id);
+    if (baseline.version !== evidence.confluence_page_version || !evidence.source_quoted_text || !verifyExactQuote(baseline.content, evidence.source_quoted_text).verified) {
+      throw new Error('Baseline revision or quote changed. Publish a reviewed current baseline.');
     }
+    const scope = evidence.declared_scope as DeclaredScope;
+    const condition = scope.conditions?.find(c => c.attribute_name === extraction.attribute);
+    const provenance = (evidence.metadata?.conditions as Array<{ attribute_name: string; quoted_text: string }> | undefined)?.find(c => c.attribute_name === extraction.attribute);
+    if (!condition || !provenance?.quoted_text || !verifyExactQuote(baseline.content, provenance.quoted_text).verified) throw new Error('Condition has no verified baseline provenance. Republish the baseline.');
+    result.stepReached = PipelineStep.COMPARE;
+    const coverage = evaluateCoverage({ attribute_name: extraction.attribute, proposed_value: extraction.proposedValue }, scope);
+    result.coverageResult = coverage.result;
+    if (coverage.result === 'unknown') throw new Error(coverage.explanation);
+    result.stepReached = PipelineStep.PACKAGE;
+    const key = createHash('sha256').update(JSON.stringify([issue.id, fingerprint, site.id, zones[0].id, deployment.id, evidence.id, extraction.attribute, extraction.proposedValue])).digest('hex');
+    const existing = await repository.getChangeIntentByIdempotencyKey(key);
+    if (existing && ['stale', 'dismissed'].includes(existing.discovery_status)) throw new Error('This source revision was already dismissed or invalidated. Update the source before creating a new candidate.');
+    const candidate = existing || await repository.insertChangeIntent({
+      jira_issue_id: issue.id, jira_issue_key: issue.key, site_id: site.id, zone_id: zones[0].id,
+      deployment_id: deployment.id, baseline_evidence_id: evidence.id,
+      proposed_attribute: extraction.attribute, proposed_value: extraction.proposedValue, effective_date: extraction.timing || null,
+      source_quoted_text: extraction.valueQuote, content_fingerprint: fingerprint, discovery_status: DiscoveryStatus.CANDIDATE,
+      idempotency_key: key,
+    });
+    return { ...result, status: 'COMPLETED', reason: 'Source-grounded candidate ready for human review.', changeIntentId: candidate.id,
+      baselineQuote: evidence.source_quoted_text };
+  } catch (err) {
+    return { ...result, status: 'UNKNOWN', reason: err instanceof Error ? err.message : 'Discovery could not verify the required sources.' };
   }
-  if (!verifiedQuote && extraction.attributeQuote) {
-    const check = verifyExactQuote(issueText, extraction.attributeQuote);
-    if (check.verified) {
-      verifiedQuote = extraction.attributeQuote;
-    }
-  }
-
-  if (!verifiedQuote) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.GROUND,
-      reason: 'Candidate quote could not be verified as an exact NFKC substring of source text. Claim dropped.',
-      model,
-      extraction: extractionResult,
-      quoteVerified: false,
-      linkedPageCount: linkedPages.length,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  // -------------------------------------------------------------------------
-  // Step 4: COMPARE (Deterministic scope evaluation engine)
-  // -------------------------------------------------------------------------
-  const conditions = await repository.getConditionsByDeploymentId(matchedDeployment.id);
-  const matchedCondition = conditions.find((c) => c.attribute_name === extraction.attribute);
-
-  if (!matchedCondition) {
-    return {
-      status: 'UNKNOWN',
-      stepReached: PipelineStep.COMPARE,
-      reason: `Attribute "${extraction.attribute}" is not in declared baseline scope of deployment ${matchedDeployment.deployment_identifier}.`,
-      model,
-      extraction: extractionResult,
-      quoteVerified: true,
-      linkedPageCount: linkedPages.length,
-      coverageResult: null,
-      changeIntentId: null,
-    };
-  }
-
-  // C18: Ground commissioning quote against live Confluence baseline page content
-  if (matchedCondition.source_confluence_page_id && matchedCondition.source_quoted_text) {
-    const baselineText = linkedPageMap.get(matchedCondition.source_confluence_page_id);
-    if (baselineText) {
-      const baselineQuoteCheck = verifyExactQuote(baselineText, matchedCondition.source_quoted_text);
-      if (!baselineQuoteCheck.verified) {
-        return {
-          status: 'UNKNOWN',
-          stepReached: PipelineStep.GROUND,
-          reason: `Baseline condition quote "${matchedCondition.source_quoted_text}" does not match Confluence page ${matchedCondition.source_confluence_page_id} content.`,
-          model,
-          extraction: extractionResult,
-          quoteVerified: false,
-          linkedPageCount: linkedPages.length,
-          coverageResult: null,
-          changeIntentId: null,
-        };
-      }
-    }
-  }
-
-  const declaredScope: DeclaredScope = {
-    conditions: [
-      {
-        attribute_name: matchedCondition.attribute_name,
-        declared_value: matchedCondition.attribute_value,
-      },
-    ],
-  };
-
-  const proposedCondition: ProposedCondition = {
-    attribute_name: extraction.attribute,
-    proposed_value: extraction.proposedValue,
-  };
-
-  const coverage = evaluateCoverage(proposedCondition, declaredScope);
-
-  // -------------------------------------------------------------------------
-  // Step 5: PACKAGE (Human gate preparation, no write)
-  // -------------------------------------------------------------------------
-  const fingerprint = computeJiraIssueFingerprint(issueSummary, rawDescription);
-  const idempotencyKey = idempotencyService.generateChangeIntentKey(
-    issue.id,
-    extraction.attribute,
-    extraction.proposedValue
-  );
-
-  const existing = await repository.getChangeIntentByIdempotencyKey(idempotencyKey);
-  if (existing && existing.content_fingerprint === fingerprint) {
-    return {
-      status: 'COMPLETED',
-      stepReached: PipelineStep.PACKAGE,
-      reason: 'Candidate relationship identified and confirmed against operating baseline.',
-      model,
-      extraction: extractionResult,
-      quoteVerified: true,
-      linkedPageCount: linkedPages.length,
-      coverageResult: coverage.result,
-      changeIntentId: existing.id,
-      details: {
-        issueKey: issue.key,
-        attribute: extraction.attribute,
-        coverageResult: coverage.result,
-        quoteVerified: true,
-        deduplicated: true,
-      },
-    };
-  }
-
-  const created = await repository.insertChangeIntent({
-    jira_issue_id: issue.id,
-    jira_issue_key: issue.key,
-    site_id: matchedZone.site_id,
-    zone_id: matchedZone.id,
-    proposed_attribute: extraction.attribute,
-    proposed_value: extraction.proposedValue,
-    effective_date: extraction.timing || 'Scheduled',
-    source_quoted_text: verifiedQuote,
-    content_fingerprint: fingerprint,
-    discovery_status: DiscoveryStatus.CANDIDATE,
-    llm_reasoning: extraction.reasoning,
-    idempotency_key: idempotencyKey,
-  });
-
-  return {
-    status: 'COMPLETED',
-    stepReached: PipelineStep.PACKAGE,
-    reason: 'Candidate relationship identified and confirmed against operating baseline.',
-    model,
-    extraction: extractionResult,
-    quoteVerified: true,
-    linkedPageCount: linkedPages.length,
-    coverageResult: coverage.result,
-    changeIntentId: created.id,
-    details: {
-      issueKey: issue.key,
-      attribute: extraction.attribute,
-      coverageResult: coverage.result,
-      quoteVerified: true,
-    },
-  };
 }

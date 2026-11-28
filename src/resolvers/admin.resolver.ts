@@ -1,344 +1,140 @@
-/**
- * @module admin.resolver
- * @description Enterprise production resolver for configuration management, deployment registration, and audit logs.
- *
- * Replaces synthetic seed data with live enterprise registration endpoints.
- */
-
 import { ActionType, DeploymentStatus, EvidenceStatus, EvidenceType, SourceType, ZoneType } from '../models/enums';
 import { ValidationError } from '../utils/errors';
-import { isNonEmptyString } from '../utils/validation';
 import * as repository from '../db/repository';
-import * as authService from '../services/authorization.service';
+import * as auth from '../services/authorization.service';
 import * as configService from '../services/config.service';
-import * as confluenceService from '../services/confluence.service';
+import { getPageWithVersion } from '../services/confluence.service';
+import { requireAdministrator, requireSource, isAdministrator, requireIntent, requireDeployment } from '../services/access.service';
 import { verifyExactQuote } from '../utils/quote-verifier';
+import { defaultConditionRegistry } from '../domain/condition-registry';
+import { z } from 'zod';
 
-/**
- * Returns current enterprise application configuration.
- */
-export async function handleGetAppConfig(payload: any, context: any): Promise<any> {
-  const user = await authService.getCurrentUser();
-  const siteRegistryPageId = await repository.getAppConfig('SITE_REGISTRY_PAGE_ID');
-  const defaultFollowupProjectKey = await repository.getAppConfig('DEFAULT_FOLLOWUP_PROJECT_KEY');
-  const environment = (await repository.getAppConfig('ENVIRONMENT')) || 'production';
-  const reviewerPolicy = await authService.getReviewerPolicy();
-
+export async function handleGetAppConfig(_payload: any, _context: any) {
+  const user = await auth.getCurrentUser();
+  const admin = await isAdministrator();
   return {
-    siteRegistryPageId: siteRegistryPageId || '',
-    defaultFollowupProjectKey: defaultFollowupProjectKey || '',
-    environment,
-    reviewerPolicy,
-    user,
+    user, isAdministrator: admin,
+    siteRegistryPageId: await repository.getAppConfig('SITE_REGISTRY_PAGE_ID') || '',
+    defaultFollowupProjectKey: await repository.getAppConfig('DEFAULT_FOLLOWUP_PROJECT_KEY') || '',
+    environment: await repository.getAppConfig('ENVIRONMENT') || 'production',
+    reviewerPolicy: admin ? await auth.getReviewerPolicy() : undefined,
   };
 }
 
-/**
- * Updates application configuration settings.
- */
-export async function handleUpdateAppConfig(payload: any, context: any): Promise<any> {
-  const user = await authService.getCurrentUser();
+export async function handleUpdateAppConfig(payload: any, _context: any) {
+  const user = await requireAdministrator();
   const { siteRegistryPageId, defaultFollowupProjectKey, reviewerPolicy, environment } = payload || {};
-
-  await configService.updateConfiguration({
-    siteRegistryPageId,
-    defaultFollowupProjectKey,
-    environment,
-    reviewerPolicyMode: reviewerPolicy?.mode,
-    allowedReviewerAccountIds: reviewerPolicy?.allowed_account_ids,
-  });
-
-  await repository.insertAuditLog({
-    action_type: ActionType.CONFIG_UPDATED,
-    entity_type: 'app_config',
-    entity_id: 'enterprise_settings',
-    actor_account_id: user.accountId,
-    detail: { siteRegistryPageId, defaultFollowupProjectKey, environment },
-  });
-
-  return { success: true, message: 'Configuration updated successfully.' };
+  if (siteRegistryPageId) await requireSource(user.accountId, SourceType.CONFLUENCE_PAGE, siteRegistryPageId);
+  await configService.updateConfiguration({ siteRegistryPageId, defaultFollowupProjectKey, environment,
+    reviewerPolicyMode: reviewerPolicy?.mode, allowedReviewerAccountIds: reviewerPolicy?.allowed_account_ids });
+  await repository.insertAuditLog({ action_type: ActionType.CONFIG_UPDATED, entity_type: 'app_config', entity_id: 'settings', actor_account_id: user.accountId });
+  return { success: true };
 }
 
-/**
- * Reads registered zones and deployments from Forge SQL for the configured registry page.
- * Returns rows matching SiteRegistryView's expected shape:
- * { rows: [{ zoneName, zoneType, deploymentIdentifier, baselinePageId, baselineVersion, sensorRig }] }
- */
-export async function handleGetSiteRegistry(payload: any, context: any): Promise<{ rows: any[] }> {
-  const configuredPageId = (await repository.getAppConfig('SITE_REGISTRY_PAGE_ID')) || payload?.pageId;
-
-  // Find site matching pageId or find all zones
-  let zones: any[] = [];
-  if (configuredPageId) {
-    const site = await repository.getSiteByConfluencePageId(configuredPageId);
-    if (site) {
-      zones = await repository.getZonesBySiteId(site.id);
-    }
-  }
-
-  if (zones.length === 0) {
-    zones = await repository.getAllZones();
-  }
-
+export async function handleGetSiteRegistry(_payload: any, _context: any) {
+  const user = await auth.getCurrentUser();
+  const pageId = await repository.getAppConfig('SITE_REGISTRY_PAGE_ID');
+  if (!pageId) return { rows: [] };
+  await requireSource(user.accountId, SourceType.CONFLUENCE_PAGE, pageId);
+  const site = await repository.getSiteByConfluencePageId(pageId);
+  if (!site) return { rows: [] };
+  const zones = await repository.getZonesBySiteId(site.id);
   const rows: any[] = [];
   for (const zone of zones) {
-    const deployments = await repository.getDeploymentsByZoneId(zone.id);
-    if (deployments.length === 0) {
-      rows.push({
-        zoneName: zone.name,
-        zoneType: zone.zone_type || 'General Zone',
-        deploymentIdentifier: 'Unassigned',
-        baselinePageId: zone.confluence_page_id || undefined,
-        baselineVersion: 1,
-        sensorRig: 'Standard',
-        conditions: [],
-      });
-    } else {
-      for (const dep of deployments) {
-        const conditions = await repository.getConditionsByDeploymentId(dep.id);
-        rows.push({
-          zoneName: zone.name,
-          zoneType: zone.zone_type || 'General Zone',
-          deploymentIdentifier: dep.deployment_identifier,
-          baselinePageId: dep.confluence_page_id || undefined,
-          baselineVersion: dep.confluence_page_version || 1,
-          sensorRig: (dep.metadata as any)?.sensorRig || 'Standard',
-          conditions: conditions.map((c) => ({
-            id: c.id,
-            attributeName: c.attribute_name,
-            attributeValue: c.attribute_value,
-            quotedText: c.source_quoted_text,
-            pageId: c.source_confluence_page_id,
-          })),
-        });
-      }
+    for (const dep of await repository.getDeploymentsByZoneId(zone.id)) {
+      if (!dep.confluence_page_id || !(await auth.canAccessSource(user.accountId, SourceType.CONFLUENCE_PAGE, dep.confluence_page_id))) continue;
+      const current = (await repository.getEvidenceRevisionsByDeploymentId(dep.id)).filter(e => e.status === 'current');
+      const evidence = current.length === 1 ? current[0] : null;
+      if (evidence?.confluence_page_id && !(await auth.canAccessSource(user.accountId, SourceType.CONFLUENCE_PAGE, evidence.confluence_page_id))) continue;
+      const conditions = (evidence?.metadata?.conditions || []) as Array<{ attribute_name: string; attribute_value: string; quoted_text: string }>;
+      rows.push({ zoneId: zone.id, zoneName: zone.name, zoneType: zone.zone_type, deploymentId: dep.id,
+        deploymentIdentifier: dep.deployment_identifier, baselinePageId: evidence?.confluence_page_id || null,
+        baselineVersion: evidence?.confluence_page_version || null, sensorRig: dep.metadata?.sensorRig || null,
+        baselineStatus: evidence ? 'current' : 'unknown',
+        conditions: conditions.map(c => ({ attributeName: c.attribute_name, attributeValue: c.attribute_value, quotedText: c.quoted_text, pageId: evidence?.confluence_page_id })) });
     }
   }
-
   return { rows };
 }
 
-/**
- * Enterprise Onboarding Endpoint: Registers a real facility, deployment, operating conditions, and baseline evidence.
- */
-export async function handleRegisterDeployment(payload: any, context: any): Promise<any> {
-  const actorAccountId = context?.localAccountId || context?.accountId || (await authService.getCurrentUser()).accountId;
-  const {
-    siteName,
-    zoneName,
-    zoneType = 'aisle',
-    deploymentIdentifier,
-    ownerAccountId,
-    confluenceCommissioningPageId,
-    confluenceCommissioningVersion = 1,
-    conditions = [],
-    commissioningSummary = '',
-  } = payload || {};
+const registrationSchema = z.object({
+  siteName: z.string().trim().min(1).max(255), zoneName: z.string().trim().min(1).max(255),
+  zoneType: z.nativeEnum(ZoneType).default(ZoneType.AISLE),
+  deploymentIdentifier: z.string().trim().min(1).max(128),
+  ownerAccountId: z.string().trim().max(128).optional(),
+  confluenceCommissioningPageId: z.string().regex(/^\d+$/),
+  conditions: z.array(z.object({ attribute_name: z.string().trim().min(1), attribute_value: z.string().trim().min(1),
+    quoted_text: z.string().trim().min(1).max(10000) })).min(1).max(30),
+  commissioningSummary: z.string().trim().min(1).max(10000),
+}).strict();
 
-  if (!isNonEmptyString(siteName) || !isNonEmptyString(zoneName) || !isNonEmptyString(deploymentIdentifier)) {
-    throw new ValidationError('siteName, zoneName, and deploymentIdentifier are required.');
+export async function handleRegisterDeployment(payload: any, _context: any) {
+  const user = await requireAdministrator();
+  const parsed = registrationSchema.safeParse(payload);
+  if (!parsed.success) throw new ValidationError(parsed.error.issues.map(i => i.path.join('.') + ': ' + i.message).join('; '));
+  const input = parsed.data;
+  const config = await configService.getValidatedConfig();
+  const registryPage = await getPageWithVersion(config.siteRegistryPageId);
+  if (!verifyExactQuote(registryPage.content, input.zoneName).verified) throw new ValidationError('Zone name must occur verbatim in the configured registry.');
+  const page = await getPageWithVersion(input.confluenceCommissioningPageId);
+  if (!page.version || !verifyExactQuote(page.content, input.commissioningSummary).verified) throw new ValidationError('Commissioning summary must quote the current source verbatim.');
+  const names = new Set<string>();
+  for (const condition of input.conditions) {
+    const value = defaultConditionRegistry.resolveAllowedValue(condition.attribute_name, condition.attribute_value);
+    if (!value || names.has(condition.attribute_name)) throw new ValidationError('Conditions must have unique supported attributes and allowed values.');
+    condition.attribute_value = value;
+    names.add(condition.attribute_name);
+    if (!verifyExactQuote(page.content, condition.quoted_text).verified) throw new ValidationError('Every condition must have a verified source quote.');
   }
-
-  // 1. If commissioning page is provided, fetch page and verify quotes verbatim (Item 5)
-  if (confluenceCommissioningPageId) {
-    const page = await confluenceService.getPageWithVersion(confluenceCommissioningPageId);
-    if (!page || !page.content) {
-      throw new ValidationError(`Could not retrieve Confluence commissioning page ${confluenceCommissioningPageId}.`);
-    }
-
-    if (commissioningSummary && commissioningSummary.trim()) {
-      const summaryCheck = verifyExactQuote(page.content, commissioningSummary.trim());
-      if (!summaryCheck.verified) {
-        throw new ValidationError(
-          `Commissioning summary quote is not an exact substring of Confluence page ${confluenceCommissioningPageId}.`
-        );
-      }
-    }
-
-    for (const cond of conditions) {
-      if (!cond.quoted_text || !cond.quoted_text.trim()) {
-        throw new ValidationError(
-          `Condition "${cond.attribute_name || 'unnamed'}" must include quoted_text from Confluence page ${confluenceCommissioningPageId}.`
-        );
-      }
-      const quoteCheck = verifyExactQuote(page.content, cond.quoted_text.trim());
-      if (!quoteCheck.verified) {
-        throw new ValidationError(
-          `Condition quote "${cond.quoted_text}" is not an exact substring of Confluence page ${confluenceCommissioningPageId}.`
-        );
-      }
-    }
-  }
-
-  // 2. Upsert Site (do not insert a second site with the same name)
-  let site = await repository.getSiteByName(siteName.trim());
-  if (!site && confluenceCommissioningPageId) {
-    site = await repository.getSiteByConfluencePageId(confluenceCommissioningPageId);
-  }
-  if (!site) {
-    site = await repository.insertSite({
-      name: siteName.trim(),
-      confluence_page_id: confluenceCommissioningPageId || null,
-      confluence_page_version: confluenceCommissioningVersion,
-      metadata: { registeredBy: actorAccountId },
-    });
-  }
-
-  // 3. Upsert Zone
-  let zone = await repository.getZoneByNameAndSiteId(zoneName.trim(), site.id);
-  if (!zone) {
-    zone = await repository.getZoneByName(zoneName.trim());
-  }
-  if (!zone) {
-    zone = await repository.insertZone({
-      site_id: site.id,
-      name: zoneName.trim(),
-      zone_type: zoneType as ZoneType,
-      confluence_page_id: confluenceCommissioningPageId || null,
-      metadata: { registeredBy: actorAccountId },
-    });
-  }
-
-  // 4. Upsert Deployment
-  let deployment = await repository.getDeploymentByIdentifier(deploymentIdentifier.trim());
-  if (!deployment) {
-    deployment = await repository.insertDeployment({
-      zone_id: zone.id,
-      deployment_identifier: deploymentIdentifier.trim(),
-      confluence_page_id: confluenceCommissioningPageId || null,
-      confluence_page_version: confluenceCommissioningVersion,
-      owner_account_id: ownerAccountId || actorAccountId,
-      status: DeploymentStatus.ACTIVE,
-      metadata: { registeredBy: actorAccountId },
-    });
-  }
-
-  // 5. Register Operating Conditions
-  const registeredConditions = [];
-  for (const cond of conditions) {
-    if (cond.attribute_name && cond.attribute_value) {
-      const conditionRecord = await repository.insertCondition({
-        deployment_id: deployment.id,
-        attribute_name: cond.attribute_name.trim(),
-        attribute_value: cond.attribute_value.trim(),
-        source_confluence_page_id: confluenceCommissioningPageId || null,
-        source_page_version: confluenceCommissioningVersion,
-        source_quoted_text: cond.quoted_text || commissioningSummary || null,
-        schema_version: '1.0',
-      });
-      registeredConditions.push(conditionRecord);
-    }
-  }
-
-  // 6. Register Evidence Revision
-  const createdEvidence = await repository.insertEvidenceRevision({
-    deployment_id: deployment.id,
-    evidence_type: EvidenceType.COMMISSIONING,
-    confluence_page_id: confluenceCommissioningPageId || null,
-    confluence_page_version: confluenceCommissioningVersion,
-    source_quoted_text: commissioningSummary || null,
-    declared_scope: {
-      conditions: conditions.map((c: any) => ({
-        attribute_name: c.attribute_name,
-        attribute_value: c.attribute_value,
-      })),
-      zone_id: zone.id,
-    },
-    approved_by: actorAccountId,
-    approved_at: new Date().toISOString(),
-    status: EvidenceStatus.CURRENT,
-    metadata: { registeredAt: new Date().toISOString() },
+  // Stable keys make retries of partially completed onboarding safe.
+  const site = await repository.getSiteByConfluencePageId(config.siteRegistryPageId) || await repository.insertSite({
+    name: input.siteName, confluence_page_id: config.siteRegistryPageId, confluence_page_version: registryPage.version, metadata: { registeredBy: user.accountId } });
+  const zone = await repository.getZoneByNameAndSiteId(input.zoneName, site.id) || await repository.insertZone({
+    site_id: site.id, name: input.zoneName, zone_type: input.zoneType, confluence_page_id: config.siteRegistryPageId });
+  const existing = (await repository.getDeploymentsByZoneId(zone.id)).filter(d => d.deployment_identifier === input.deploymentIdentifier);
+  const deployment = existing[0] || await repository.insertDeployment({
+    zone_id: zone.id, deployment_identifier: input.deploymentIdentifier, confluence_page_id: input.confluenceCommissioningPageId,
+    confluence_page_version: page.version, owner_account_id: input.ownerAccountId || user.accountId, status: DeploymentStatus.ACTIVE });
+  if (deployment.confluence_page_id !== input.confluenceCommissioningPageId) throw new ValidationError('A deployment cannot silently change its source page. Register a distinct deployment.');
+  const evidence = await repository.insertEvidenceRevision({
+    deployment_id: deployment.id, evidence_type: EvidenceType.COMMISSIONING,
+    confluence_page_id: input.confluenceCommissioningPageId, confluence_page_version: page.version,
+    source_quoted_text: input.commissioningSummary,
+    declared_scope: { conditions: input.conditions.map(c => ({ attribute_name: c.attribute_name, declared_value: c.attribute_value })), zone_id: zone.id },
+    approved_by: user.accountId, approved_at: new Date().toISOString(), status: EvidenceStatus.SUPERSEDED,
+    metadata: { conditions: input.conditions },
   });
-
-  if (confluenceCommissioningPageId) {
-    await repository.upsertSourceVersion(
-      SourceType.CONFLUENCE_PAGE,
-      confluenceCommissioningPageId,
-      String(confluenceCommissioningVersion)
-    );
-  }
-
-  await repository.insertAuditLog({
-    action_type: ActionType.CONFIG_UPDATED,
-    entity_type: 'deployment',
-    entity_id: deployment.id,
-    actor_account_id: actorAccountId,
-    detail: {
-      deploymentIdentifier,
-      zoneName,
-      conditionsCount: registeredConditions.length,
-    },
-  });
-
-  return {
-    success: true,
-    message: `Deployment "${deploymentIdentifier}" successfully registered into ANDON.`,
-    deploymentId: deployment.id,
-    evidenceId: createdEvidence.id,
-  };
+  // One statement publishes a baseline and supersedes every prior baseline.
+  await repository.publishEvidence(deployment.id, evidence.id);
+  await repository.insertAuditLog({ action_type: ActionType.CONFIG_UPDATED, entity_type: 'deployment', entity_id: deployment.id, actor_account_id: user.accountId, detail: { evidenceId: evidence.id, sourceVersion: page.version } });
+  return { success: true, deploymentId: deployment.id, evidenceId: evidence.id, message: 'Source-verified baseline published.' };
 }
 
-/**
- * Returns audit trail history for an entity, or review decisions ledger when called with no payload.
- * When called with no payload, returns { decisions: [...] } from review_decisions, newest first,
- * with issue key, zone, deployment, coverage, reviewer, and follow-up key.
- */
-export async function handleGetAssessmentHistory(payload?: any, context?: any): Promise<any> {
-  const { entityType, entityId } = payload || {};
-  if (entityType && entityId) {
-    return repository.getActionLogsByEntity(entityType, entityId);
+export async function handleGetAssessmentHistory(payload?: any, _context?: any) {
+  const user = await auth.getCurrentUser();
+  if (payload?.entityType || payload?.entityId) {
+    await requireAdministrator();
+    return repository.getActionLogsByEntity(payload.entityType, payload.entityId);
   }
-
-  const allDecisions = await repository.getAllReviewDecisions();
-
-  const formattedDecisions = await Promise.all(
-    allDecisions.map(async (dec) => {
-      let issueKey: string | null = null;
-      let zoneName: string | null = null;
-      let deploymentIdentifier: string | null = null;
-
-      if (dec.change_intent_id) {
-        const intent = await repository.getChangeIntentById(dec.change_intent_id);
-        if (intent) {
-          issueKey = intent.jira_issue_key || null;
-          if (intent.zone_id) {
-            const z = await repository.getZoneById(intent.zone_id);
-            if (z) zoneName = z.name;
-          }
-        }
+  const offset = payload?.offset ?? 0;
+  if (!Number.isSafeInteger(offset) || offset < 0 || offset > 1000000) throw new ValidationError('Invalid history offset.');
+  const page = await repository.getAllReviewDecisions(offset);
+  const decisions = [];
+  for (const review of page.slice(0, 20)) {
+    try {
+      const intent = await requireIntent(review.change_intent_id, user.accountId);
+      const dep = await requireDeployment(review.deployment_id, user.accountId);
+      if (review.evidence_revision_id) {
+        const evidence = await repository.getEvidenceRevisionById(review.evidence_revision_id);
+        await requireSource(user.accountId, SourceType.CONFLUENCE_PAGE, evidence?.confluence_page_id);
       }
-
-      if (dec.deployment_id) {
-        const dep = await repository.getDeploymentById(dec.deployment_id);
-        if (dep) {
-          deploymentIdentifier = dep.deployment_identifier;
-          if (!zoneName && dep.zone_id) {
-            const z = await repository.getZoneById(dep.zone_id);
-            if (z) zoneName = z.name;
-          }
-        }
-      }
-
-      return {
-        id: dec.id,
-        issueKey,
-        workRequestKey: issueKey || '',
-        zone: zoneName,
-        zoneName: zoneName || '',
-        deployment: deploymentIdentifier,
-        deploymentIdentifier: deploymentIdentifier || '',
-        coverage: dec.coverage_result,
-        coverageResult: dec.coverage_result,
-        reviewer: dec.reviewer_account_id,
-        reviewerAccountId: dec.reviewer_account_id,
-        followUpKey: dec.followup_jira_issue_key || null,
-        followupKey: dec.followup_jira_issue_key || null,
-        decisionStatus: dec.review_status,
-        timestamp: dec.created_at,
-        createdAt: dec.created_at,
-      };
-    })
-  );
-
-  return { decisions: formattedDecisions };
+      const zone = await repository.getZoneById(dep.zone_id);
+      decisions.push({ id: review.id, issueKey: intent.jira_issue_key, workRequestKey: intent.jira_issue_key, zone: zone?.name,
+        zoneName: zone?.name, deployment: dep.deployment_identifier, deploymentIdentifier: dep.deployment_identifier,
+        coverage: review.coverage_result, coverageResult: review.coverage_result, reviewer: review.reviewer_account_id,
+        reviewerAccountId: review.reviewer_account_id, followUpKey: review.followup_jira_issue_key,
+        followupKey: review.followup_jira_issue_key, decisionStatus: review.review_status, timestamp: review.created_at, createdAt: review.created_at });
+    } catch { /* Restricted or unavailable records are omitted, never partially disclosed. */ }
+  }
+  return { decisions, nextOffset: page.length > 20 ? offset + 20 : null };
 }

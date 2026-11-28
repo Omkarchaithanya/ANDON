@@ -21,9 +21,8 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
   const [createdIssueKey, setCreatedIssueKey] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [includeExcerpts, setIncludeExcerpts] = useState(false);
 
-  const [targetProject, setTargetProject] = useState('ROBOT');
+  const [targetProject, setTargetProject] = useState('');
   const [summary, setSummary] = useState('');
   const [description, setDescription] = useState('');
 
@@ -48,9 +47,7 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
     setIsSubmitting(true);
     setSubmitError(null);
     try {
-      const sanitizedDescription = includeExcerpts
-        ? description
-        : `${description}\n\n[PROVENANCE POINTERS]: Reference baseline ID: ${packageData?.evidenceSourceRef || 'Confluence Baseline'}.`;
+      const sanitizedDescription = description;
 
       const res: any = await approveFollowup(
         reviewDecisionId,
@@ -207,9 +204,9 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
               <span className="clock-icon">🏢</span>
               <strong>Clock 1: Facilities Execution Window</strong>
             </div>
-            <p className="clock-time">Scheduled Work Window</p>
+            <p className="clock-time">Consult the source work request</p>
             <p className="clock-desc">
-              Physical modifications proceed according to facilities schedule unless flagged.
+              ANDON does not authorize or schedule physical modifications.
             </p>
           </div>
 
@@ -220,9 +217,9 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
               <span className="clock-icon">🤖</span>
               <strong>Clock 2: Robotics Revalidation Deadline</strong>
             </div>
-            <p className="clock-time">Prior to Modification Execution</p>
+            <p className="clock-time">Deadline requires reviewer agreement</p>
             <p className="clock-desc">
-              Robotics engineering evaluation required before floor or environment modifications proceed.
+              Coordinate the review with the responsible engineering and facilities teams.
             </p>
           </div>
         </div>
@@ -260,7 +257,7 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
                   type="text"
                   className="form-input"
                   value={targetProject}
-                  onChange={(e) => setTargetProject(e.target.value)}
+                  readOnly
                   placeholder="e.g. ROBOT"
                 />
               </div>
@@ -281,7 +278,7 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
                 type="text"
                 className="form-input"
                 value={summary}
-                onChange={(e) => setSummary(e.target.value)}
+                readOnly
                 placeholder="Issue summary"
               />
             </div>
@@ -292,27 +289,18 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
                 className="form-textarea"
                 rows={4}
                 value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                readOnly
                 placeholder="Description"
               />
             </div>
 
-            <div className="form-checkbox-row">
-              <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={includeExcerpts}
-                  onChange={(e) => setIncludeExcerpts(e.target.checked)}
-                />
-                <span>Include verbatim text excerpts (subject to cross-project permission boundary)</span>
-              </label>
-            </div>
+            <p>Follow-ups contain a review reference only. Source excerpts remain protected by Jira and Confluence permissions.</p>
 
             <div className="form-actions-row">
               <button
                 className="btn btn-inspect-orange btn-lg"
                 onClick={handleApprove}
-                disabled={isSubmitting || !summary.trim()}
+                disabled={isSubmitting || !targetProject.trim() || packageData.coverageStatus !== 'GAP'}
               >
                 {isSubmitting ? 'Dispatching Task...' : `Approve & Dispatch Engineering Follow-up (${targetProject}) ➔`}
               </button>

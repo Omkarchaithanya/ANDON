@@ -4,6 +4,7 @@
  */
 
 import Resolver from '@forge/resolver';
+import { handleRunDiagnostics } from './diagnostics.resolver';
 import {
   handleGetDiscoveryContext,
   handleRunDiscovery,
@@ -30,6 +31,7 @@ import {
 } from './admin.resolver';
 
 const resolver = new Resolver();
+resolver.define('runDiagnostics', req => handleRunDiagnostics(req.payload, req.context));
 
 // Discovery
 resolver.define('getDiscoveryContext', async (req) => {
@@ -41,7 +43,7 @@ resolver.define('runDiscovery', async (req) => {
 });
 
 resolver.define('getChangeIntent', async (req) => {
-  return handleGetChangeIntent(req.payload);
+  return handleGetChangeIntent(req.payload, req.context);
 });
 
 // Confirmation & Dismissal

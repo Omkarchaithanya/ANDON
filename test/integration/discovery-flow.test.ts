@@ -1,121 +1,60 @@
-import { handleRunDiscovery } from '../../src/resolvers/discovery.resolver';
-
-const mockJiraIssue = {
-  id: 'issue-maint-1234',
-  key: 'MAINT-1234',
-  fields: {
-    summary: 'Apply high-gloss clear finish to Aisle 7 next Saturday',
-    description: 'Floor team will apply high-gloss finish to Aisle 7.',
-    status: { name: 'To Do' },
-    issuetype: { name: 'Task' },
-  },
-};
-
-const mockGraphContext = {
-  site_page_id: 'conf-page-site-registry-001',
-  linked_pages: [
-    { page_id: 'conf-page-aisle7-001', title: 'Aisle 7 Zone Details', page_type: 'zone' },
-    { page_id: 'conf-page-amr12-commissioning', title: 'AMR-12 Commissioning Record', page_type: 'commissioning' },
-  ],
-  page_owners: [
-    { page_id: 'conf-page-amr12-commissioning', owner_account_id: 'user-jane-smith', owner_display_name: 'Jane Smith' },
-  ],
-};
-
-jest.mock('../../src/services/jira.service', () => ({
-  getIssue: jest.fn().mockImplementation(() => Promise.resolve(mockJiraIssue)),
-}));
-
-jest.mock('../../src/services/teamwork-graph.service', () => ({
-  discoverGraphContext: jest.fn().mockImplementation(() => Promise.resolve(mockGraphContext)),
-}));
-
-jest.mock('../../src/services/confluence.service', () => ({
-  getPageWithVersion: jest.fn().mockResolvedValue({
-    title: 'Commissioning Record',
-    version: 3,
-    content: 'Observed route/perception results apply to AMR-12, camera configuration C4, Aisle 7, existing matte epoxy finish.',
-  }),
-  extractPlainText: jest.fn().mockImplementation((t) => t),
-}));
-
-jest.mock('../../src/services/llm.service', () => ({
-  extractChangeAttributes: jest.fn().mockResolvedValue({
-    attribute: 'surface_finish',
-    proposedValue: 'high_gloss_clear_finish',
-    currentValue: 'matte_epoxy',
-    location: 'Aisle 7',
-    timing: 'next Saturday',
-    attributeQuote: 'Apply high-gloss clear finish to Aisle 7 next Saturday',
-    valueQuote: 'high-gloss clear finish',
-    confidence: 0.95,
-    reasoning: 'Clear surface finish change specified.',
-  }),
-  proposeRelationship: jest.fn().mockResolvedValue({
-    zone_name: 'Aisle 7',
-    attribute_name: 'surface_finish',
-    new_value: 'high_gloss_clear_finish',
-    confidence: 0.94,
-    reasoning: 'Ticket describes high-gloss finish to Aisle 7, touching AMR-12 baseline matte epoxy.',
-    source_quotes: [
-      {
-        quoted_text: 'Apply high-gloss clear finish to Aisle 7 next Saturday',
-      },
-    ],
-  }),
-}));
-
-jest.mock('../../src/services/authorization.service', () => ({
-  getCurrentUser: jest.fn().mockResolvedValue({ accountId: 'user-bob-wilson', displayName: 'Bob Wilson' }),
-}));
-
-jest.mock('../../src/services/config.service', () => ({
-  CONFIG_KEYS: {
-    SITE_REGISTRY_PAGE_ID: 'SITE_REGISTRY_PAGE_ID',
-    DEFAULT_FOLLOWUP_PROJECT_KEY: 'DEFAULT_FOLLOWUP_PROJECT_KEY',
-    ENVIRONMENT: 'ENVIRONMENT',
-    REVIEWER_POLICY: 'REVIEWER_POLICY',
-    MAX_TRAVERSAL_DEPTH: 'MAX_TRAVERSAL_DEPTH',
-  },
-  getValidatedConfig: jest.fn().mockResolvedValue({
-    siteRegistryPageId: 'conf-page-site-registry-001',
-    defaultFollowupProjectKey: 'ROBOT',
-    environment: 'production',
-    reviewerPolicyMode: 'any_authenticated',
-  }),
-}));
-
-jest.mock('../../src/db/repository', () => ({
-  getAppConfig: jest.fn().mockResolvedValue('conf-page-site-registry-001'),
-  getSiteById: jest.fn().mockResolvedValue({ id: 'site-warehouse-alpha', name: 'Warehouse Alpha' }),
-  getZoneByName: jest.fn().mockResolvedValue({ id: 'zone-aisle-7', site_id: 'site-warehouse-alpha', name: 'Aisle 7' }),
-  getDeploymentsByZoneId: jest.fn().mockResolvedValue([
-    { id: 'dep-amr-12', deployment_identifier: 'AMR-12', status: 'active', site_id: 'site-warehouse-alpha', zone_id: 'zone-aisle-7' },
-  ]),
-  getConditionsByDeploymentId: jest.fn().mockResolvedValue([
-    { attribute_name: 'surface_finish', attribute_value: 'matte_epoxy' },
-  ]),
-  getChangeIntentByIdempotencyKey: jest.fn().mockResolvedValue(null),
-  insertChangeIntent: jest.fn().mockImplementation((input) => Promise.resolve({ id: 'ci-new-123', ...input })),
-  getChangeIntentById: jest.fn().mockResolvedValue({
-    id: 'ci-new-123',
-    proposed_attribute: 'surface_finish',
-    proposed_value: 'high_gloss_clear_finish',
-    discovery_status: 'candidate',
-    source_quoted_text: 'high-gloss clear finish',
-  }),
-  insertAuditLog: jest.fn().mockResolvedValue(undefined),
-}));
-
-describe('Discovery Flow Integration', () => {
-  it('discovers candidate relationship from unlinked facilities request via Teamwork Graph', async () => {
-    const result = await handleRunDiscovery({ issueId: 'issue-maint-1234' }, {});
-
-    expect(result.candidates.length).toBeGreaterThan(0);
-    const candidate = result.candidates[0];
-    expect(candidate.proposed_attribute).toBe('surface_finish');
-    expect(candidate.proposed_value).toBe('high_gloss_clear_finish');
-    expect(candidate.discovery_status).toBe('candidate');
-    expect(candidate.source_quoted_text).toContain('high-gloss clear finish');
-  });
+import { executeBoundedPipeline } from '../../src/agent/brain';
+import * as jira from '../../src/services/jira.service';
+import * as graph from '../../src/services/teamwork-graph.service';
+import * as confluence from '../../src/services/confluence.service';
+import * as config from '../../src/services/config.service';
+import * as repository from '../../src/db/repository';
+import { computeJiraIssueFingerprint } from '../../src/utils/content-fingerprint';
+jest.mock('../../src/services/jira.service');
+jest.mock('../../src/services/teamwork-graph.service');
+jest.mock('../../src/services/confluence.service');
+jest.mock('../../src/services/config.service');
+jest.mock('../../src/db/repository');
+jest.mock('@forge/llm', () => ({ chat: jest.fn(), list: jest.fn() }));
+const summary = 'Apply high-gloss clear finish in North Bay tomorrow';
+let prepared: any;
+beforeEach(() => {
+  jest.resetAllMocks();
+  prepared = { model: 'test-model', fingerprint: computeJiraIssueFingerprint(summary, ''), extraction: { attribute: 'surface_finish', proposedValue: 'high_gloss_clear_finish', location: 'North Bay', valueQuote: 'high-gloss clear finish', timing: 'tomorrow' } };
+  (jira.getIssue as jest.Mock).mockResolvedValue({ id: '100', key: 'OPS-1', fields: { summary, description: '' } });
+  (config.getValidatedConfig as jest.Mock).mockResolvedValue({ siteRegistryPageId: '300' });
+  (graph.getLinkedConfluencePages as jest.Mock).mockResolvedValue([{ id: '200', title: 'Baseline' }]);
+  (confluence.getPageWithVersion as jest.Mock).mockImplementation(async id => id === '300' ? { version: 1, content: 'North Bay' } : { version: 3, content: 'matte epoxy' });
+  (repository.getSiteByConfluencePageId as jest.Mock).mockResolvedValue({ id: 'site' });
+  (repository.getZonesBySiteId as jest.Mock).mockResolvedValue([{ id: 'zone', site_id: 'site', name: 'North Bay' }]);
+  (repository.getDeploymentsByZoneId as jest.Mock).mockResolvedValue([{ id: 'dep', status: 'active' }]);
+  (repository.getEvidenceRevisionsByDeploymentId as jest.Mock).mockResolvedValue([{ id: 'ev', status: 'current', confluence_page_id: '200', confluence_page_version: 3, source_quoted_text: 'matte epoxy',
+    declared_scope: { conditions: [{ attribute_name: 'surface_finish', declared_value: 'matte_epoxy' }] },
+    metadata: { conditions: [{ attribute_name: 'surface_finish', quoted_text: 'matte epoxy' }] } }]);
+  (repository.insertChangeIntent as jest.Mock).mockImplementation(async input => ({ id: 'intent', ...input }));
+});
+it('discovers through the live graph service contract and binds baseline IDs', async () => {
+  const result = await executeBoundedPipeline('100', undefined, 'cloud', prepared);
+  expect(result.status).toBe('COMPLETED');
+  expect(result.changeIntentId).toBe('intent');
+  expect(repository.insertChangeIntent).toHaveBeenCalledWith(expect.objectContaining({ deployment_id: 'dep', baseline_evidence_id: 'ev' }));
+});
+it('returns Unknown when graph has no accessible links', async () => {
+  (graph.getLinkedConfluencePages as jest.Mock).mockResolvedValue([]);
+  const result = await executeBoundedPipeline('100', undefined, 'cloud', prepared);
+  expect(result.status).toBe('UNKNOWN'); expect(result.reason).toContain('Graph returned nothing');
+  expect(repository.insertChangeIntent).not.toHaveBeenCalled();
+});
+it('never skips a missing baseline from graph', async () => {
+  (graph.getLinkedConfluencePages as jest.Mock).mockResolvedValue([{ id: 'other' }]);
+  expect((await executeBoundedPipeline('100', undefined, 'cloud', prepared)).status).toBe('UNKNOWN');
+  expect(repository.insertChangeIntent).not.toHaveBeenCalled();
+});
+it('never chooses the first of ambiguous deployments', async () => {
+  (repository.getDeploymentsByZoneId as jest.Mock).mockResolvedValue([{ id: 'a', status: 'active' }, { id: 'b', status: 'active' }]);
+  expect((await executeBoundedPipeline('100', undefined, 'cloud', prepared)).reason).toContain('exactly one');
+  expect(repository.insertChangeIntent).not.toHaveBeenCalled();
+});
+it('source edits change the persisted idempotency key', async () => {
+  await executeBoundedPipeline('100', undefined, 'cloud', prepared);
+  const first = (repository.insertChangeIntent as jest.Mock).mock.calls[0][0].idempotency_key;
+  (jira.getIssue as jest.Mock).mockResolvedValue({ id: '100', key: 'OPS-1', fields: { summary: summary + ' evening', description: '' } });
+  prepared.fingerprint = computeJiraIssueFingerprint(summary + ' evening', '');
+  await executeBoundedPipeline('100', undefined, 'cloud', prepared);
+  expect((repository.insertChangeIntent as jest.Mock).mock.calls[1][0].idempotency_key).not.toBe(first);
 });

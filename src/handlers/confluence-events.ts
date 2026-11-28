@@ -10,8 +10,8 @@ import * as repository from '../db/repository';
  * Handles Confluence page updated events.
  */
 export async function onConfluenceEvent(event: any, context: any): Promise<void> {
-  const pageId = event?.page?.id || event?.contentId;
-  const newVersion = event?.page?.version?.number || event?.version;
+  const pageId = event?.page?.id || event?.content?.id || event?.contentId;
+  const newVersion = event?.page?.version?.number || event?.content?.version?.number || event?.version;
 
   if (!pageId) return;
 
@@ -24,6 +24,8 @@ export async function onConfluenceEvent(event: any, context: any): Promise<void>
 
     if (affectedEvidence.length > 0) {
       for (const ev of affectedEvidence) {
+        if (typeof newVersion === 'number' && ev.confluence_page_version && newVersion <= ev.confluence_page_version) continue;
+        if (ev.status !== 'current') continue;
         await repository.updateEvidenceRevisionStatus(
           ev.id,
           'stale',
@@ -57,6 +59,7 @@ export async function onConfluenceEvent(event: any, context: any): Promise<void>
     }
   } catch (err: any) {
     console.error('Error handling Confluence event:', err);
+    throw err;
   }
 }
 

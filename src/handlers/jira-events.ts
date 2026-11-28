@@ -28,7 +28,7 @@ export async function onJiraEvent(event: any, _context?: any): Promise<void> {
     const summary = event?.issue?.fields?.summary ?? event?.issue?.summary;
     const rawDescription = event?.issue?.fields?.description ?? event?.issue?.description;
 
-    if (summary !== undefined || rawDescription !== undefined) {
+    if (summary !== undefined && rawDescription !== undefined) {
       const plainDescription = adfToPlainText(rawDescription);
       const newFingerprint = computeJiraIssueFingerprint(summary || '', plainDescription);
 
@@ -36,9 +36,12 @@ export async function onJiraEvent(event: any, _context?: any): Promise<void> {
         if (
           intent.content_fingerprint &&
           intent.content_fingerprint !== newFingerprint &&
-          intent.discovery_status === DiscoveryStatus.CANDIDATE
+          [DiscoveryStatus.CANDIDATE, DiscoveryStatus.CONFIRMED].includes(intent.discovery_status)
         ) {
           await repository.updateChangeIntentStatus(intent.id, DiscoveryStatus.STALE);
+          for (const review of await repository.getReviewDecisionsByChangeIntentId(intent.id)) {
+            await repository.updateReviewDecisionStatus(review.id, 'stale');
+          }
           await repository.insertAuditLog({
             action_type: ActionType.ASSESSMENT_MARKED_STALE,
             entity_type: 'change_intent',
@@ -61,5 +64,6 @@ export async function onJiraEvent(event: any, _context?: any): Promise<void> {
     );
   } catch (err: any) {
     console.error('[Jira Events] Error recording source staleness for Jira event:', err);
+    throw err;
   }
 }
