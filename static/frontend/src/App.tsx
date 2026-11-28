@@ -22,7 +22,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 
 import './styles/globals.css';
 import './styles/theme.css';
-import './styles/robotics.css';
+import './styles/hyperfab.css';
 
 export function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>(Screen.CHANGE_LENS);
@@ -52,14 +52,24 @@ export function App() {
   if (isGlobalPage) {
     return (
       <ErrorBoundary fallbackTitle="Global Facility View Error">
-        <div className="andon-dashboard-shell"><div className="andon-main-wrapper"><PageHeader global currentScreen={currentScreen} onSelectScreen={setCurrentScreen} /><main className="andon-content-body">{currentScreen === Screen.ADMINISTRATION ? <AdminSettingsView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} /> : <FacilityGlobalView />}</main><StatusFooter /></div></div>
+        <div className="andon-dashboard-shell hf-shell hf-shell--global">
+          <div className="andon-main-wrapper">
+            <PageHeader global currentScreen={currentScreen} onSelectScreen={setCurrentScreen} />
+            <main className="andon-content-body" role="main">
+              {currentScreen === Screen.ADMINISTRATION ? <AdminSettingsView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} />
+                : currentScreen === Screen.DECISION_HISTORY ? <DecisionHistoryView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} />
+                : <FacilityGlobalView />}
+            </main>
+            <StatusFooter />
+          </div>
+        </div>
       </ErrorBoundary>
     );
   }
 
   return (
     <ErrorBoundary fallbackTitle="Application Error" onReset={() => setCurrentScreen(Screen.CHANGE_LENS)}>
-      <div className="andon-dashboard-shell">
+      <div className="andon-dashboard-shell hf-shell">
         <Sidebar currentScreen={currentScreen} onNavigate={(screen) => setCurrentScreen(screen)} />
 
         <div className="andon-main-wrapper">

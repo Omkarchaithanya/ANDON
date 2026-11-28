@@ -1,13 +1,8 @@
 import React from 'react';
 
-export const StatusFooter: React.FC = () => {
-  return (
-    <footer className="andon-status-footer" role="contentinfo">
-      <div className="footer-left">
-        <span className="footer-powered">
-          ANDON • Evidence based change review <span className="footer-separator">·</span> Physical telemetry is not connected
-        </span>
-      </div>
-    </footer>
-  );
-};
+export const StatusFooter: React.FC = () => (
+  <footer className="hf-footer" role="contentinfo">
+    <span><i className="hf-dot hf-tone-ok" />ANDON · Evidence-based change review</span>
+    <span>Human review required · Not a safety certification · Physical telemetry is not connected</span>
+  </footer>
+);

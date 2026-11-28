@@ -1,17 +1,22 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { invoke } from '@forge/bridge';
+import { Panel, StatusPill } from '../components/hf/Primitives';
+import { AlertToast } from '../components/hf/Widgets';
+import { FloorMap } from '../components/hf/FloorMap';
+import { quotedShare } from '../lib/status';
 
 interface SiteRegistryViewProps {
   onBack: () => void;
 }
-
 interface RegistryRow {
   zoneName: string;
   zoneType?: string;
   deploymentIdentifier: string;
   baselinePageId?: string;
   baselineVersion?: number | string;
+  baselineStatus?: string;
   sensorRig?: string;
+  conditions?: Array<{ attributeName: string; attributeValue: string; quotedText?: string }>;
 }
 
 export const SiteRegistryView: React.FC<SiteRegistryViewProps> = ({ onBack }) => {
@@ -19,6 +24,7 @@ export const SiteRegistryView: React.FC<SiteRegistryViewProps> = ({ onBack }) =>
   const [rows, setRows] = useState<RegistryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState('');
 
   useEffect(() => {
     async function loadRegistry() {
@@ -28,14 +34,9 @@ export const SiteRegistryView: React.FC<SiteRegistryViewProps> = ({ onBack }) =>
         const config: any = await invoke('getAppConfig');
         const pageId = config?.siteRegistryPageId;
         setSiteRegistryPageId(pageId || null);
-
         if (pageId) {
           const registryData: any = await invoke('getSiteRegistry', { pageId });
-          if (registryData && Array.isArray(registryData.rows)) {
-            setRows(registryData.rows);
-          } else {
-            setRows([]);
-          }
+          setRows(registryData && Array.isArray(registryData.rows) ? registryData.rows : []);
         }
       } catch (err: any) {
         setError(err?.message || 'Failed to load site registry.');
@@ -43,97 +44,42 @@ export const SiteRegistryView: React.FC<SiteRegistryViewProps> = ({ onBack }) =>
         setLoading(false);
       }
     }
-    loadRegistry();
+    void loadRegistry();
   }, []);
 
+  const keyOf = (r: RegistryRow) => `${r.zoneName}/${r.deploymentIdentifier}`;
+  const items = rows.map(r => ({ key: keyOf(r), deployment: r.deploymentIdentifier, zone: r.zoneName, tone: (r.baselineStatus === 'unknown' ? 'unknown' : 'idle') as 'unknown' | 'idle', ring: quotedShare(r.conditions) }));
+
   return (
-    <div className="site-registry-view" aria-label="Site Registry View">
-      <div className="redline-top-action-bar">
-        <button className="btn btn-outline-subtle btn-sm" onClick={onBack}>
-          ← Back to Change Intake Lens
-        </button>
-        <div className="redline-header-titles">
-          <h2 className="redline-main-title">
-            Facility Site Registry {siteRegistryPageId ? `(Page ${siteRegistryPageId})` : '(Unconfigured)'}
-          </h2>
-          <p className="redline-main-subtitle">
-            Registered physical zones, autonomous mobile robot deployments, and sensor baselines
-          </p>
-        </div>
+    <div className="hf-dashboard" aria-label="Site Registry View">
+      <div className="hf-page-head">
+        <button type="button" className="hf-btn hf-btn--ghost" onClick={onBack}>← Overview</button>
+        <div><h1>Facility site registry</h1><p>Registered zones, robot deployments and their commissioning baselines{siteRegistryPageId ? ` · Confluence page ${siteRegistryPageId}` : ''}.</p></div>
+        {siteRegistryPageId ? <StatusPill tone="ok">Configured</StatusPill> : !loading && <StatusPill tone="warn">Not configured</StatusPill>}
       </div>
-
-      {error && (
-        <div className="redline-alert-box alert-error" style={{ marginBottom: '16px' }}>
-          <strong>Notice:</strong> {error}
-        </div>
-      )}
-
-      <div className="andon-card" style={{ marginBottom: '20px' }}>
-        <div className="card-top-row">
-          <div className="card-title-group">
-            <span className="header-icon">🏢</span>
-            <h3 className="card-heading">Facility Site Registry Anchor</h3>
-          </div>
-          {siteRegistryPageId ? (
-            <span className="jira-key-pill">Confluence Page {siteRegistryPageId}</span>
-          ) : (
-            <span className="badge-gap">NOT CONFIGURED</span>
-          )}
-        </div>
-
-        <p style={{ fontSize: '13px', color: '#475569', margin: '8px 0 16px 0' }}>
-          Authoritative anchor for Teamwork Graph traversal. Maps facilities zones to robot deployments and commissioning documentation.
-        </p>
-
-        {loading ? (
-          <div style={{ padding: '32px', textAlign: 'center', color: '#64748B' }}>
-            Loading site registry records...
-          </div>
-        ) : !siteRegistryPageId ? (
-          <div style={{ padding: '32px', textAlign: 'center', color: '#64748B', background: '#F8FAFC', borderRadius: '8px' }}>
-            <strong>No Site Registry Page Configured.</strong>
-            <p style={{ fontSize: '12px', marginTop: '6px' }}>
-              Please set the Confluence Site Registry Page ID in Administration settings to map facility zones.
-            </p>
-          </div>
-        ) : rows.length === 0 ? (
-          <div style={{ padding: '32px', textAlign: 'center', color: '#64748B', background: '#F8FAFC', borderRadius: '8px' }}>
-            <strong>No registered zones or robot deployments found in Confluence Page {siteRegistryPageId}.</strong>
-            <p style={{ fontSize: '12px', marginTop: '6px' }}>
-              Add a markdown table or page links in the Confluence registry page to establish coverage baselines.
-            </p>
-          </div>
-        ) : (
-          <div className="coverage-breakdown-table-wrap">
-            <table className="coverage-table">
-              <thead>
-                <tr>
-                  <th>ZONE IDENTIFIER</th>
-                  <th>ZONE TYPE</th>
-                  <th>DEPLOYMENT</th>
-                  <th>ACTIVE BASELINE</th>
-                  <th>ODD SENSOR RIG</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row, idx) => (
-                  <tr key={idx}>
-                    <td><strong>{row.zoneName}</strong></td>
-                    <td>{row.zoneType || 'General Zone'}</td>
-                    <td><strong>{row.deploymentIdentifier}</strong></td>
-                    <td>
-                      {row.baselinePageId ? `Confluence Page ${row.baselinePageId} rev ${row.baselineVersion || 1}` : 'None'}
-                    </td>
-                    <td>{row.sensorRig || 'Unknown'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
+      {error && <AlertToast title="Registry unavailable">{error}</AlertToast>}
+      <Panel icon="map" title="Registry floor">
+        <FloorMap items={items} selectedKey={selected || items[0]?.key} onSelect={setSelected}
+          emptyMessage={loading ? 'Loading site registry…' : !siteRegistryPageId ? 'Set the Confluence registry page ID in Settings to map facility zones.' : `No registered zones or deployments found in Confluence page ${siteRegistryPageId}.`} />
+      </Panel>
+      <Panel icon="registry" title="Registry records" meta={<span className="hf-count">{rows.length}</span>}>
+        {loading ? <p className="hf-empty">Loading site registry records…</p>
+          : !rows.length ? <p className="hf-empty">No records to display.</p>
+          : <div className="hf-table-wrap"><table className="hf-table">
+            <thead><tr><th>Zone</th><th>Zone type</th><th>Deployment</th><th>Active baseline</th><th>Conditions</th><th>Sensor rig (declared)</th></tr></thead>
+            <tbody>{rows.map(row => (
+              <tr key={keyOf(row)} className={keyOf(row) === (selected || items[0]?.key) ? 'is-selected' : ''} onClick={() => setSelected(keyOf(row))}>
+                <td><strong>{row.zoneName}</strong></td>
+                <td>{row.zoneType || 'General zone'}</td>
+                <td><strong>{row.deploymentIdentifier}</strong></td>
+                <td>{row.baselinePageId ? `Confluence page ${row.baselinePageId} rev ${row.baselineVersion || 1}` : 'None'}</td>
+                <td>{row.conditions?.length ?? 0}</td>
+                <td>{row.sensorRig || 'Not declared'}</td>
+              </tr>
+            ))}</tbody>
+          </table></div>}
+      </Panel>
     </div>
   );
 };
-
 export default SiteRegistryView;

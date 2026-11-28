@@ -73,11 +73,11 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
       <div className="review-package-view">
         <div className="redline-top-action-bar">
           <button className="btn btn-outline-subtle btn-sm" onClick={onBack}>
-            ← Back to Evidence Redline
+            ← Back to overview
           </button>
         </div>
         <div className="andon-card" style={{ marginTop: '20px', textAlign: 'center', padding: '40px' }}>
-          <p style={{ color: '#64748B', marginBottom: '12px' }}>Loading review package from platform...</p>
+          <p className="empty-state-text">Loading review package from platform...</p>
           <button
             className="btn btn-outline-subtle btn-sm"
             onClick={() => reviewDecisionId && loadReviewPackage(reviewDecisionId)}
@@ -92,15 +92,15 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
   if (!reviewDecisionId || !packageData) {
     return (
       <div className="review-package-view">
-        <div className="empty-state-card andon-card" style={{ textAlign: 'center', padding: '48px 24px', background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '8px', maxWidth: '520px', margin: '30px auto' }}>
-          <div style={{ fontSize: '32px', marginBottom: '12px' }}>📦</div>
-          <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#111827', marginBottom: '8px' }}>
+        <div className="empty-state-card andon-card">
+          <div className="empty-state-glyph">📦</div>
+          <h3 className="empty-state-title">
             No Review Package Selected
           </h3>
-          <p style={{ fontSize: '13px', color: '#6B7280', lineHeight: 1.5, marginBottom: '24px' }}>
+          <p className="empty-state-text">
             Confirm an evidence candidate in Change Intake and Evidence Redline to generate a review package.
           </p>
-          <button className="btn btn-primary" onClick={onBack} style={{ background: '#2563EB', color: '#FFFFFF', border: 'none', padding: '8px 18px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+          <button className="btn btn-primary" onClick={onBack}>
             ← Back to Change Intake
           </button>
         </div>
@@ -115,7 +115,7 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
       {/* Top Action Bar */}
       <div className="redline-top-action-bar">
         <button className="btn btn-outline-subtle btn-sm" onClick={onBack}>
-          ← Back to Evidence Redline
+          ← Back to overview
         </button>
         <div className="redline-header-titles">
           <h2 className="redline-main-title">Deterministic Coverage Evaluation &amp; Engineering Handoff</h2>
@@ -178,7 +178,7 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
                 ))
               ) : (
                 <tr>
-                  <td colSpan={4} style={{ textAlign: 'center', color: '#64748B' }}>
+                  <td colSpan={4}>
                     No conditions recorded in baseline scope. Status is Unknown.
                   </td>
                 </tr>

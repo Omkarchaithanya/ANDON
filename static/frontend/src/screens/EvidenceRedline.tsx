@@ -78,11 +78,11 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
       <div className="evidence-redline-view">
         <div className="redline-top-action-bar">
           <button className="btn btn-outline-subtle btn-sm" onClick={onBack}>
-            ← Back to Change Intake Lens
+            ← Back to overview
           </button>
         </div>
         <div className="andon-card" style={{ marginTop: '20px', textAlign: 'center', padding: '40px' }}>
-          <p style={{ color: '#64748B' }}>Loading evidence redline from platform...</p>
+          <p className="empty-state-text">Loading evidence redline from platform...</p>
           <button
             className="btn btn-outline-subtle btn-sm"
             style={{ marginTop: '12px' }}
@@ -98,15 +98,15 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
   if (!changeIntentId || !redlineData || !redlineData.changeIntent) {
     return (
       <div className="evidence-redline-view">
-        <div className="empty-state-card andon-card" style={{ textAlign: 'center', padding: '48px 24px', background: '#FFFFFF', border: '1px solid #E5E7EB', borderRadius: '8px', maxWidth: '520px', margin: '30px auto' }}>
-          <div style={{ fontSize: '32px', marginBottom: '12px' }}>📋</div>
-          <h3 style={{ fontSize: '16px', fontWeight: 700, color: '#111827', marginBottom: '8px' }}>
+        <div className="empty-state-card andon-card">
+          <div className="empty-state-glyph">📋</div>
+          <h3 className="empty-state-title">
             No Candidate Selected
           </h3>
-          <p style={{ fontSize: '13px', color: '#6B7280', lineHeight: 1.5, marginBottom: '24px' }}>
+          <p className="empty-state-text">
             Select an operating-assumption candidate from Change Intake to inspect the evidence redline.
           </p>
-          <button className="btn btn-primary" onClick={onBack} style={{ background: '#2563EB', color: '#FFFFFF', border: 'none', padding: '8px 18px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}>
+          <button className="btn btn-primary" onClick={onBack}>
             ← Back to Change Intake
           </button>
         </div>
@@ -123,7 +123,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
       {/* Top Navigation & Header */}
       <div className="redline-top-action-bar">
         <button className="btn btn-outline-subtle btn-sm" onClick={onBack}>
-          ← Back to Change Intake Lens
+          ← Back to overview
         </button>
         <div className="redline-header-titles">
           <h2 className="redline-main-title">Evidence Redline &amp; Provenance Inspection</h2>
@@ -344,7 +344,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
             </div>
             <div className="stamp-summary-item">
               <span className="item-label">Evaluation:</span>
-              <strong style={{ color: '#EA580C' }}>{candidate.currentValue} ➔ {candidate.proposedValue}</strong>
+              <strong className="code-proposed">{candidate.currentValue} ➔ {candidate.proposedValue}</strong>
             </div>
           </div>
 

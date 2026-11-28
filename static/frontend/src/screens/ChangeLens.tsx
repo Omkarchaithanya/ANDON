@@ -1,38 +1,200 @@
-import React, { useState } from 'react';
+/**
+ * @file ChangeLens.tsx
+ * @description Operations overview for a Jira work request, laid out like the Hyperfab robotics
+ * console: pipeline timeline rail, data overview column, isometric registry floor, assessment
+ * panel with KPI tiles, evidence indicators and grouped candidate list.
+ * Every number comes from Forge resolvers; nothing is simulated and no telemetry is implied.
+ */
+import React, { useMemo, useState } from 'react';
 import { useDiscovery } from '../hooks/useDiscovery';
-import { DeploymentVisual } from '../components/DeploymentVisual';
+import { ArcGauge, GaugeRing, Icon, IconName, IconTile, IndicatorTile, KpiTile, Panel, StatusPill } from '../components/hf/Primitives';
+import { AlertToast, DeviceAccordion, StageRail } from '../components/hf/Widgets';
+import { FloorItem, FloorMap } from '../components/hf/FloorMap';
+import { candidateTone, coverageTone, pad2, quotedShare, Tone, TONE_LABEL, worstTone } from '../lib/status';
+
+const keyOf = (deployment?: string, zone?: string) => `${zone || 'Unassigned zone'}/${deployment || 'Unknown deployment'}`;
+const statusTone = (s: string): Tone => (s === 'Verified' ? 'ok' : s === 'Failed' ? 'crit' : 'unknown');
 
 export const ChangeLens: React.FC<{ onSelectCandidate: (id: string) => void; onOpenRegistry?: () => void }> = ({ onSelectCandidate, onOpenRegistry }) => {
   const { context, candidates, pipelineTrace, registeredZones, loading, error, jiraStatus, confluenceStatus, graphStatus, loadContext, triggerDiscovery } = useDiscovery();
   const [selectedId, setSelectedId] = useState('');
+  const [selectedKey, setSelectedKey] = useState('');
+
   const candidate = candidates.find(item => item.id === selectedId) || candidates[0];
   // Never attribute the latest run's evidence to a different selected candidate.
   const trace = pipelineTrace && (!candidate || pipelineTrace.changeIntentId === candidate.id) ? pipelineTrace : null;
   const verdict = error ? 'UNAVAILABLE' : candidate?.status === 'STALE' ? 'STALE' : trace?.coverageResult?.toUpperCase() || 'UNKNOWN';
+  const verdictTone: Tone = error ? 'crit' : verdict === 'STALE' ? 'warn' : coverageTone(trace?.coverageResult) || 'unknown';
   const deployment = candidate?.deploymentIdentifier || candidate?.deployment;
   const zone = candidate?.zoneName || candidate?.zone;
   const registryReady = !loading && !error && confluenceStatus === 'Verified';
-  const deployments = new Set(registeredZones.map(row => row.deploymentIdentifier).filter(Boolean)).size;
+
+  const toneForCandidate = (id: string, status: string): Tone => {
+    const fromTrace = pipelineTrace?.changeIntentId === id ? coverageTone(pipelineTrace.coverageResult) : null;
+    return fromTrace || candidateTone(status);
+  };
+
+  /* Registry rows plus any candidate deployments the registry did not return. */
+  const floorItems: FloorItem[] = useMemo(() => {
+    if (error) return [];
+    const items = new Map<string, FloorItem>();
+    for (const row of registeredZones) {
+      const key = keyOf(row.deploymentIdentifier, row.zoneName);
+      items.set(key, { key, deployment: row.deploymentIdentifier, zone: row.zoneName || 'Unassigned zone', tone: 'idle', ring: quotedShare(row.conditions) });
+    }
+    for (const c of candidates) {
+      const key = keyOf(c.deploymentIdentifier, c.zoneName);
+      const existing: FloorItem = items.get(key) || { key, deployment: c.deploymentIdentifier || c.deployment, zone: c.zoneName || c.zone, tone: 'idle', ring: null };
+      existing.tone = worstTone([existing.tone, toneForCandidate(c.id, c.status)]);
+      items.set(key, existing);
+    }
+    return [...items.values()];
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registeredZones, candidates, pipelineTrace, error]);
+
+  const activeKey = selectedKey || (candidate ? keyOf(candidate.deploymentIdentifier, candidate.zoneName) : floorItems[0]?.key);
+  const rowFor = (key: string) => registeredZones.find(r => keyOf(r.deploymentIdentifier, r.zoneName) === key);
+
+  const selectDeployment = (key: string) => {
+    setSelectedKey(key);
+    const match = candidates.find(c => keyOf(c.deploymentIdentifier, c.zoneName) === key);
+    if (match) setSelectedId(match.id);
+  };
+  const selectCandidate = (id: string) => {
+    setSelectedId(id);
+    const c = candidates.find(x => x.id === id);
+    if (c) setSelectedKey(keyOf(c.deploymentIdentifier, c.zoneName));
+  };
+
+  const count = (statuses: string[]) => candidates.filter(c => statuses.includes(c.status)).length;
+  const dash = loading || !!error;
+  const deploymentsCount = new Set(registeredZones.map(row => row.deploymentIdentifier).filter(Boolean)).size;
+  const reviewed = count(['CONFIRMED', 'DISMISSED']);
+
   const stages = [
-    ['Intake', trace?.extraction ? 'Proposal extracted' : 'Awaiting extraction', !!trace?.extraction],
-    ['Context', trace ? `${trace.linkedPageCount} linked pages` : 'Awaiting graph', !!trace?.linkedPageCount],
-    ['Ground', trace?.quoteVerified ? 'Quote verified' : 'Not verified', !!trace?.quoteVerified],
-    ['Compare', trace?.coverageResult || 'Not evaluated', !!trace?.coverageResult],
-    ['Package', trace?.changeIntentId ? 'Candidate saved' : 'No candidate saved', !!trace?.changeIntentId],
-  ] as const;
-  return <div className="rc-dashboard" aria-label="Robotics evidence dashboard" aria-busy={loading}>
-    <div className="rc-heading"><div><span className="rc-eyebrow">OPERATIONS / CHANGE INTELLIGENCE</span><h1>Robotics workspace<span className="rc-title-dot">.</span></h1><p>Understand the impact of facilities work before it reaches the floor.</p></div><div className="rc-actions"><button onClick={() => void loadContext()} disabled={loading}>↻ Refresh</button><button className="rc-primary" onClick={() => void triggerDiscovery()} disabled={loading || !context?.issueKey}>{loading ? 'Checking…' : 'Run change check'} ↗</button></div></div>
-    {error && <div className="rc-alert" role="alert"><strong>Evidence unavailable.</strong> {error} <button onClick={() => void loadContext()} disabled={loading}>Retry</button></div>}
-    <div className="rc-metrics">
-      <article><span>01 / WORK REQUEST</span><strong>{context?.issueKey || '—'}</strong><small>Jira · {jiraStatus}</small></article>
-      <article><span>02 / DEPLOYMENTS</span><strong>{registryReady ? String(deployments).padStart(2, '0') : '—'}</strong><small>Registered in Confluence</small></article>
-      <article><span>03 / REVIEW QUEUE</span><strong>{loading || error ? '—' : String(candidates.filter(c => ['CANDIDATE', 'CONFIRMING'].includes(c.status)).length).padStart(2, '0')}</strong><small>Awaiting human review</small></article>
-      <article><span>04 / GRAPH CONTEXT</span><strong className="rc-metric-status">{graphStatus}</strong><small>Teamwork Graph evidence</small></article>
+    { name: 'Intake', detail: trace?.extraction ? 'Proposal extracted' : 'Awaiting extraction', done: !!trace?.extraction },
+    { name: 'Context', detail: trace ? `${trace.linkedPageCount} linked pages` : 'Awaiting graph', done: !!trace?.linkedPageCount },
+    { name: 'Ground', detail: trace?.quoteVerified ? 'Quote verified' : 'Not verified', done: !!trace?.quoteVerified },
+    { name: 'Compare', detail: trace?.coverageResult || 'Not evaluated', done: !!trace?.coverageResult, tone: coverageTone(trace?.coverageResult) || undefined },
+    { name: 'Package', detail: trace?.changeIntentId ? 'Candidate saved' : 'No candidate saved', done: !!trace?.changeIntentId },
+  ];
+
+  const groups = useMemo(() => {
+    const byZone = new Map<string, typeof candidates>();
+    for (const c of candidates) {
+      const z = c.zoneName || 'Zone unknown';
+      byZone.set(z, [...(byZone.get(z) || []), c]);
+    }
+    return [...byZone.entries()].map(([name, rows]) => ({
+      name, icon: 'map' as IconName,
+      rows: rows.map(c => ({ key: c.id, title: c.deploymentIdentifier || c.deployment || c.label, subtitle: `${c.changedAttribute} · ${c.currentValue} → ${c.proposedValue}`, tone: toneForCandidate(c.id, c.status), badge: c.status })),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [candidates, pipelineTrace]);
+
+  const connections: Array<[string, string, IconName]> = [['Jira', jiraStatus, 'ticket'], ['Confluence', confluenceStatus, 'evidence'], ['Teamwork Graph', graphStatus, 'graph']];
+
+  return <div className="hf-dashboard" aria-label="Robotics evidence dashboard" aria-busy={loading}>
+    <StageRail contextLabel="Work request" contextValue={context?.issueKey || (loading ? 'Loading…' : 'Unavailable')} stages={stages} busy={loading}
+      actionLabel="Run change check" onAction={() => void triggerDiscovery()} actionDisabled={loading || !context?.issueKey}
+      secondary={<button type="button" className="hf-btn hf-btn--ghost" onClick={() => void loadContext()} disabled={loading} title="Refresh context"><Icon name="refresh" size={16} /><span>Refresh</span></button>} />
+
+    {error && <AlertToast title="Evidence unavailable" action={<button type="button" className="hf-btn" onClick={() => void loadContext()} disabled={loading}>Retry</button>}>{error}</AlertToast>}
+
+    <div className="hf-ops-grid">
+      <div className="hf-col hf-col--left">
+        <Panel icon="overview" title="Data overview" className="hf-panel--compact">
+          <ul className="hf-datalist">
+            <li><GaugeRing value={jiraStatus === 'Verified' ? 100 : null} size={36} tone={statusTone(jiraStatus)} label={`Jira ${jiraStatus}`} /><span><small>Work request</small><strong>{context?.issueKey || '—'}</strong></span><i className={`hf-dot hf-tone-${statusTone(jiraStatus)}`} /></li>
+            <li><GaugeRing value={registryReady ? 100 : null} size={36} tone={registryReady ? 'ok' : 'unknown'} label="Registry" /><span><small>Registered deployments</small><strong>{registryReady ? pad2(deploymentsCount) : '—'}</strong></span><i className={`hf-dot hf-tone-${statusTone(confluenceStatus)}`} /></li>
+            <li><GaugeRing value={dash || !candidates.length ? null : Math.round((reviewed / candidates.length) * 100)} size={36} tone="warn" label="Reviewed share" /><span><small>Awaiting human review</small><strong>{dash ? '—' : pad2(count(['CANDIDATE', 'CONFIRMING']))}</strong></span><i className="hf-dot hf-tone-warn" /></li>
+            <li><GaugeRing value={trace ? Math.min(100, trace.linkedPageCount * 25) : null} size={36} tone={statusTone(graphStatus)} label="Graph pages" /><span><small>Graph context</small><strong>{trace ? `${trace.linkedPageCount} pages` : graphStatus}</strong></span><i className={`hf-dot hf-tone-${statusTone(graphStatus)}`} /></li>
+          </ul>
+        </Panel>
+        <Panel icon="target" title="Review progress" meta={<span className="hf-muted">This request</span>} className="hf-panel--compact">
+          <ArcGauge done={dash ? null : reviewed} total={dash ? null : candidates.length} doneLabel="Reviewed" totalLabel="Discovered" />
+        </Panel>
+      </div>
+
+      <Panel icon="map" title="Deployment floor" className="hf-panel--floor"
+        meta={<><span className="hf-zone-select"><small>Zone</small><strong>{zone || 'All zones'}</strong></span><button type="button" className="hf-btn hf-btn--ghost" onClick={onOpenRegistry}>Registry <Icon name="arrowUpRight" size={14} /></button></>}>
+        <FloorMap items={floorItems} selectedKey={activeKey} onSelect={selectDeployment}
+          emptyMessage={error ? 'Restore the evidence connection to load the registry.' : loading ? 'Loading registry…' : 'Configure the Confluence registry in Settings and register a deployment.'}
+          renderDetail={item => {
+            const row = rowFor(item.key);
+            const related = candidates.filter(c => keyOf(c.deploymentIdentifier, c.zoneName) === item.key);
+            return <div className={`hf-unit-card hf-unit-card--${item.tone}`}>
+              <header><span className="hf-unit-card__icon"><Icon name="robot" size={14} /></span><span>{item.zone}</span><strong>{item.deployment}</strong></header>
+              <dl>
+                <div><dt>Status</dt><dd><StatusPill tone={item.tone}>{TONE_LABEL[item.tone]}</StatusPill></dd></div>
+                <div><dt>Baseline page</dt><dd>{row?.baselinePageId || 'Not recorded'}</dd></div>
+                <div><dt>Version</dt><dd>{row?.baselineVersion ? `rev ${row.baselineVersion}` : '—'}</dd></div>
+                <div><dt>Conditions</dt><dd>{row?.conditions?.length ?? '—'}</dd></div>
+                <div><dt>Candidates</dt><dd>{related.length ? related.map(r => r.status).join(', ') : 'None'}</dd></div>
+              </dl>
+            </div>;
+          }}
+          overlay={!error && verdict === 'GAP' && candidate
+            ? <AlertToast title={`Coverage gap detected – ${deployment}`} action={<button type="button" className="hf-btn" onClick={() => onSelectCandidate(candidate.id)}>Inspect</button>}>
+                <span>{candidate.changedAttribute}: {candidate.currentValue} → {candidate.proposedValue}</span><span>Location: <b className="hf-loc">{zone}</b></span><span>Request: {context?.issueKey}</span>
+              </AlertToast>
+            : !error && candidate?.status === 'STALE'
+              ? <AlertToast tone="warn" title={`Source changed since discovery – ${deployment}`}><span>Re-run the change check before review.</span></AlertToast>
+              : null} />
+      </Panel>
+
+      <div className="hf-col hf-col--right">
+        <Panel icon="cpu" title={<>Assessment <b className="hf-accent">{deployment || '—'}</b></>} meta={<StatusPill tone={verdictTone}>{verdict}</StatusPill>} className="hf-panel--compact hf-assess">
+          <div className="hf-subpanel"><h3><span className="hf-plus">+</span>Work request</h3><p>{context?.plannedWorkSummary || 'Waiting for Jira context'}</p></div>
+          <div className="hf-subpanel"><h3><span className="hf-plus">+</span>Condition change</h3>
+            <div className="hf-fields">
+              <label>Attribute<span>{candidate?.changedAttribute || 'Not extracted'}</span></label>
+              <label>Baseline<span>{candidate?.currentValue || 'Not recorded'}</span></label>
+              <label className="is-proposed">Proposed<span>{candidate?.proposedValue || 'Not extracted'}</span></label>
+            </div>
+          </div>
+          <div className="hf-subpanel"><p className="hf-muted">{error ? 'Restore the evidence connection to continue.' : trace?.reason || candidate?.pipelineReason || 'Run a change check to compare this request with its commissioning evidence.'}</p>
+            <button type="button" className="hf-btn hf-btn--primary hf-btn--full" disabled={!candidate || !!error || loading} onClick={() => candidate && onSelectCandidate(candidate.id)}>Inspect evidence &amp; review →</button>
+            <small className="hf-note">Human review required. This is not robot safety clearance.</small>
+          </div>
+        </Panel>
+        <div className="hf-kpis">
+          <KpiTile wide label="Review candidates" value={dash ? '—' : candidates.length} unit="Candidates" icon="cpu" tone="ok" />
+          <KpiTile label="Awaiting review" value={dash ? '—' : count(['CANDIDATE', 'CONFIRMING'])} unit="Open" icon="queue" tone="warn" />
+          <KpiTile label="Confirmed" value={dash ? '—' : count(['CONFIRMED'])} unit="Linked" icon="check" tone="ok" />
+          <KpiTile wide label="Stale or dismissed" value={dash ? '—' : count(['STALE', 'DISMISSED'])} unit="Closed / outdated" icon="alert" tone="warn" />
+        </div>
+      </div>
     </div>
-    <div className="rc-workspace-grid"><section className="rc-panel rc-viewport"><header><h2><span className="rc-square">⌘</span> Deployment workspace</h2><span className="rc-chip">EVIDENCE VIEW</span></header><div className="rc-visual-toolbar"><span>{zone || 'No zone selected'}</span><button onClick={onOpenRegistry}>Open registry ↗</button></div><DeploymentVisual deployment={error ? undefined : deployment} zone={error ? undefined : zone} /><div className="rc-viewport-caption"><span><i /> Registry relationships</span><span>Illustration · not a physical floor plan</span></div><div className="rc-asset-strip"><div><small>DEPLOYMENT</small><strong>{error ? 'Unavailable' : deployment || 'Not identified'}</strong></div><div><small>OPERATING ZONE</small><strong>{error ? 'Unavailable' : zone || 'Not identified'}</strong></div><div><small>ROBOT TELEMETRY</small><strong>Not connected</strong></div></div></section>
-    <section className="rc-panel rc-assessment"><header><h2>Change assessment</h2><span className={`rc-chip rc-${verdict.toLowerCase()}`}>{verdict}</span></header><div className="rc-assessment-body"><span className="rc-eyebrow">SELECTED WORK REQUEST</span><h3>{context?.plannedWorkSummary || 'Waiting for Jira context'}</h3><p>{error ? 'Restore the evidence connection to continue.' : trace?.reason || candidate?.pipelineReason || 'Run a change check to compare this request with its commissioning evidence.'}</p><dl><div><dt>Changed attribute</dt><dd>{candidate?.changedAttribute || 'Not extracted'}</dd></div><div><dt>Baseline condition</dt><dd>{candidate?.currentValue || 'Not recorded'}</dd></div><div><dt>Proposed condition</dt><dd className="rc-proposed">{candidate?.proposedValue || 'Not extracted'}</dd></div></dl><button className="rc-primary rc-full" disabled={!candidate || !!error || loading} onClick={() => candidate && onSelectCandidate(candidate.id)}>Inspect evidence & review →</button><small className="rc-note">Human review required. This is not robot safety clearance.</small></div></section></div>
-    <section className="rc-panel"><header><h2><span className="rc-square">≋</span> Evidence comparison</h2><span className="rc-muted">Source-grounded review</span></header><div className="rc-evidence-grid"><article><span className="rc-eyebrow">01 / JIRA · PLANNED WORK</span><blockquote>{error ? 'Source unavailable' : context?.plannedWorkSummary || 'No Jira source loaded.'}</blockquote></article><article><span className="rc-eyebrow">02 / CONFLUENCE · COMMISSIONING BASELINE</span><blockquote>{error ? 'Source unavailable' : trace?.baselineQuote || 'No verified baseline excerpt in this session. Open evidence review for the saved candidate.'}</blockquote></article></div></section>
-    <div className="rc-bottom-grid"><section className="rc-panel"><header><h2>Review candidates</h2><span className="rc-chip">{error || loading ? '—' : candidates.length}</span></header><div className="rc-candidates">{!candidates.length && <p className="rc-empty">{loading ? 'Loading work request…' : 'No candidates loaded. Run a change check to discover affected deployments.'}</p>}{candidates.map(item => <button key={item.id} className={`rc-candidate ${item.id === candidate?.id ? 'is-selected' : ''}`} aria-pressed={item.id === candidate?.id} onClick={() => setSelectedId(item.id)}><span className="rc-candidate-icon">◇</span><span><strong>{item.deploymentIdentifier || item.deployment || item.label}</strong><small>{item.zoneName || item.zone || 'Zone unknown'} · {item.changedAttribute || 'Attribute unknown'}</small></span><span className="rc-chip">{item.status}</span></button>)}</div></section><section className="rc-panel"><header><h2>Source connections</h2><span className="rc-muted">Current session</span></header><div className="rc-connections">{[['Jira', jiraStatus], ['Confluence', confluenceStatus], ['Teamwork Graph', graphStatus]].map(([name, status]) => <div key={name}><span>{name}</span><span className={`rc-connection-state ${status === 'Verified' ? 'is-verified' : ''}`}><i />{status}</span></div>)}</div></section></div>
-    <section className="rc-panel"><header><h2>Discovery pipeline</h2><span className="rc-muted">{pipelineTrace?.model || 'No model execution in this session'}</span></header><ol className="rc-pipeline">{stages.map(([name, detail, done], index) => <li key={name} className={done ? 'is-done' : ''}><span className="rc-stage-number">{String(index + 1).padStart(2, '0')}</span><div><strong>{name}</strong><small>{detail}</small></div></li>)}</ol><div className="rc-pipeline-footer" role="status">{loading ? 'Loading evidence…' : pipelineTrace?.reason || 'Ready to check the current work request.'}<span>Context refreshed {context?.lastChecked ? new Date(context.lastChecked).toLocaleTimeString() : '—'}</span></div></section>
+
+    <Panel icon="bolt" title="Evidence indicators" meta={<span className="hf-muted">{pipelineTrace?.model ? `Model · ${pipelineTrace.model}` : 'No model execution in this session'}</span>}>
+      <div className="hf-indicators">
+        <IndicatorTile icon="layers" label="Changed attribute" value={candidate?.changedAttribute || '—'} accent="green" />
+        <IndicatorTile icon="evidence" label="Baseline condition" value={candidate?.currentValue || '—'} accent="cyan" />
+        <IndicatorTile icon="swap" label="Proposed condition" value={candidate?.proposedValue || '—'} accent="orange" tone={candidate ? 'warn' : undefined} />
+        <IndicatorTile icon="target" label="Coverage result" value={verdict} accent={verdictTone === 'crit' ? 'orange' : verdictTone === 'ok' ? 'green' : 'blue'} tone={verdictTone} />
+        <IndicatorTile icon="quote" label="Quote grounding" value={trace ? (trace.quoteVerified ? 'Verified' : 'Not verified') : '—'} accent="yellow" />
+        <IndicatorTile icon="graph" label="Linked graph pages" value={trace ? trace.linkedPageCount : '—'} unit={trace ? 'pages' : undefined} accent="blue" />
+        <IndicatorTile icon="map" label="Operating zone" value={zone || '—'} accent="cyan" />
+        <IndicatorTile icon="wifiOff" label="Robot telemetry" value="Not connected" accent="yellow" />
+      </div>
+    </Panel>
+
+    <div className="hf-bottom-grid">
+      <Panel icon="quote" title="Evidence comparison" meta={<span className="hf-muted">Source-grounded review</span>}>
+        <div className="hf-quotes">
+          <article><span className="hf-eyebrow"><Icon name="ticket" size={13} /> Jira · planned work</span><blockquote>{error ? 'Source unavailable' : context?.plannedWorkSummary || 'No Jira source loaded.'}</blockquote></article>
+          <article><span className="hf-eyebrow"><Icon name="evidence" size={13} /> Confluence · commissioning baseline</span><blockquote>{error ? 'Source unavailable' : trace?.baselineQuote || 'No verified baseline excerpt in this session. Open evidence review for the saved candidate.'}</blockquote></article>
+        </div>
+      </Panel>
+      <Panel icon="robot" title="Devices" meta={<span className="hf-count">{dash ? '—' : candidates.length}</span>}>
+        <DeviceAccordion groups={dash ? [] : groups} selectedKey={candidate?.id} onSelect={selectCandidate}
+          empty={loading ? 'Loading work request…' : error ? 'Unavailable.' : 'No candidates yet. Run a change check to discover affected deployments.'} />
+      </Panel>
+      <Panel icon="link" title="Source connections" meta={<span className="hf-muted">Current session</span>}>
+        <ul className="hf-connections">{connections.map(([name, status, icon]) => <li key={name}><IconTile name={icon} tone={status === 'Verified' ? 'green' : status === 'Failed' ? 'orange' : 'blue'} /><span>{name}</span><StatusPill tone={statusTone(status)}>{status}</StatusPill></li>)}</ul>
+        <p className="hf-rail-foot" role="status"><span>{loading ? 'Loading evidence…' : pipelineTrace?.reason || 'Ready to check the current work request.'}</span><span>Refreshed {context?.lastChecked ? new Date(context.lastChecked).toLocaleTimeString() : '—'}</span></p>
+      </Panel>
+    </div>
   </div>;
 };

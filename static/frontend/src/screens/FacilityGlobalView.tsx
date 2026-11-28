@@ -1,66 +1,154 @@
-import React, { useState, useEffect } from 'react';
+/**
+ * @file FacilityGlobalView.tsx
+ * @description Facility-wide console (Jira global/project page): registry floor schematic,
+ * zone-grouped device list, commissioning condition indicators, KPI tiles and a chart of
+ * recorded review decisions. Sources: getAppConfig, getSiteRegistry, getAssessmentHistory.
+ */
+import React, { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@forge/bridge';
-import { DeploymentVisual } from '../components/DeploymentVisual';
+import { GaugeRing, Icon, IndicatorTile, KpiTile, Panel, StatusPill } from '../components/hf/Primitives';
+import { ActivityChart, ActivityRecord, AlertToast, DeviceAccordion } from '../components/hf/Widgets';
+import { FloorItem, FloorMap } from '../components/hf/FloorMap';
+import { coverageTone, pad2, quotedShare, Tone, worstTone } from '../lib/status';
 
-interface RegistryCondition {
-  id: string;
-  attributeName: string;
-  attributeValue: string;
-  quotedText?: string;
-  pageId?: string;
-}
+interface RegistryCondition { id?: string; attributeName: string; attributeValue: string; quotedText?: string; pageId?: string }
+interface FacilityZoneRow { zoneName: string; zoneType?: string; deploymentIdentifier: string; baselinePageId?: string; baselineVersion?: number | string; baselineStatus?: string; conditions?: RegistryCondition[] }
+interface DecisionRow extends ActivityRecord { id: string; deploymentIdentifier?: string; zoneName?: string; workRequestKey?: string; followupKey?: string }
 
-interface FacilityZoneRow {
-  zoneName: string;
-  zoneType?: string;
-  deploymentIdentifier: string;
-  baselinePageId?: string;
-  baselineVersion?: number | string;
-  sensorRig?: string;
-  conditions?: RegistryCondition[];
-}
+const keyOf = (row: { zoneName?: string; deploymentIdentifier?: string }) => `${row.zoneName}/${row.deploymentIdentifier}`;
+const ACCENTS = ['green', 'cyan', 'orange', 'blue', 'yellow'] as const;
 
 export const FacilityGlobalView: React.FC = () => {
   const [rows, setRows] = useState<FacilityZoneRow[]>([]);
+  const [decisions, setDecisions] = useState<DecisionRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [siteRegistryPageId, setSiteRegistryPageId] = useState<string | null>(null);
-
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState('');
-  const filtered = rows.filter(row => (row.deploymentIdentifier + ' ' + row.zoneName).toLowerCase().includes(query.toLowerCase()));
-  const active = filtered.find(row => row.zoneName + '/' + row.deploymentIdentifier === selected) || filtered[0];
+
   const loadData = async () => {
-    setLoading(true);
-    setError(null);
+    setLoading(true); setHistoryLoading(true); setError(null); setHistoryError(null);
     try {
       const config: any = await invoke('getAppConfig');
       setSiteRegistryPageId(config?.siteRegistryPageId || null);
-
       const registryData: any = await invoke('getSiteRegistry', { pageId: config?.siteRegistryPageId });
-      if (registryData && Array.isArray(registryData.rows)) {
-        setRows(registryData.rows);
-      } else {
-        setRows([]);
-      }
+      setRows(registryData && Array.isArray(registryData.rows) ? registryData.rows : []);
     } catch (err: any) {
       setRows([]);
       setError(err?.message || 'Failed to query facility site registry.');
     } finally {
       setLoading(false);
     }
+    try {
+      const res: any = await invoke('getAssessmentHistory', { offset: 0 });
+      setDecisions(Array.isArray(res?.decisions) ? res.decisions : []);
+    } catch (err: any) {
+      setDecisions([]);
+      setHistoryError(err?.message || 'Decision history unavailable.');
+    } finally {
+      setHistoryLoading(false);
+    }
   };
+  useEffect(() => { void loadData(); }, []);
 
-  useEffect(() => {
-    loadData();
-  }, []);
+  const filtered = rows.filter(row => `${row.deploymentIdentifier} ${row.zoneName}`.toLowerCase().includes(query.toLowerCase()));
+  const active = filtered.find(row => keyOf(row) === selected) || filtered[0];
 
-  return <div className="rc-dashboard" aria-busy={loading}>
-    <div className="rc-heading"><div><span className="rc-eyebrow">OPERATIONS / FACILITY INTELLIGENCE</span><h1>Facility overview<span className="rc-title-dot">.</span></h1><p>Registered robotics deployments and their commissioning conditions.</p></div><button className="rc-primary" onClick={() => void loadData()} disabled={loading}>{loading ? 'Loading…' : 'Refresh registry ↻'}</button></div>
-    {error && <div className="rc-alert" role="alert">{error}</div>}
-    <div className="rc-metrics"><article><span>01 / DEPLOYMENTS</span><strong>{loading || error ? '—' : new Set(rows.map(row => row.deploymentIdentifier)).size}</strong><small>Registered assets</small></article><article><span>02 / ZONES</span><strong>{loading || error ? '—' : new Set(rows.map(row => row.zoneName)).size}</strong><small>Confluence registry</small></article><article><span>03 / CONDITIONS</span><strong>{loading || error ? '—' : rows.reduce((sum, row) => sum + (row.conditions?.length || 0), 0)}</strong><small>Commissioning parameters</small></article><article><span>04 / TELEMETRY</span><strong className="rc-metric-status">Unavailable</strong><small>No robot source connected</small></article></div>
-    <div className="rc-workspace-grid"><section className="rc-panel rc-viewport"><header><h2><span className="rc-square">⌘</span> Deployment workspace</h2><span className="rc-chip">REGISTRY VIEW</span></header><DeploymentVisual deployment={active?.deploymentIdentifier} zone={active?.zoneName}/><div className="rc-viewport-caption"><span>Conceptual illustration · not a physical floor plan</span><span>Confluence page {siteRegistryPageId || 'not configured'}</span></div><div className="rc-asset-strip"><div><small>ZONE</small><strong>{active?.zoneName || 'Not selected'}</strong></div><div><small>BASELINE PAGE</small><strong>{active?.baselinePageId || 'Not recorded'}</strong></div><div><small>VERSION</small><strong>{active?.baselineVersion || 'Not recorded'}</strong></div></div></section>
-    <section className="rc-panel"><header><h2>Deployment directory</h2><span className="rc-chip">{filtered.length} records</span></header><div className="rc-candidates"><input className="rc-search" aria-label="Search deployments or zones" placeholder="Search deployment or zone…" value={query} onChange={event => setQuery(event.target.value)} /></div><div className="rc-registry-list">{filtered.map(row => <button key={row.zoneName + '/' + row.deploymentIdentifier} className={'rc-candidate ' + (active === row ? 'is-selected' : '')} aria-pressed={active === row} onClick={() => setSelected(row.zoneName + '/' + row.deploymentIdentifier)}><span className="rc-candidate-icon">◇</span><span><strong>{row.deploymentIdentifier}</strong><small>{row.zoneName}</small></span><span aria-hidden="true">↗</span></button>)}{!filtered.length && <p className="rc-empty">{loading ? 'Loading registry…' : query ? 'No matching deployments.' : 'No deployments loaded. Configure your Confluence registry in Administration.'}</p>}</div></section></div>
-    <section className="rc-panel"><header><h2>Commissioning conditions</h2><span className="rc-muted">{active?.deploymentIdentifier || 'Select a deployment'}</span></header><div className="rc-evidence-grid">{active?.conditions?.map((condition, index) => <article key={condition.id || index}><span className="rc-eyebrow">{condition.attributeName}</span><h3>{condition.attributeValue}</h3><blockquote>{condition.quotedText || 'No source excerpt recorded.'}</blockquote></article>)}</div>{!active?.conditions?.length && <p className="rc-empty">No commissioning conditions available for this selection.</p>}</section>
+  /* Tone per deployment from its most recent recorded decisions (gap > unknown > covered). */
+  const toneByKey = useMemo(() => {
+    const map = new Map<string, Tone>();
+    for (const d of decisions) {
+      const k = `${d.zoneName}/${d.deploymentIdentifier}`;
+      const t = coverageTone(d.coverageResult) || 'unknown';
+      map.set(k, worstTone([map.get(k) || 'idle', t]));
+    }
+    return map;
+  }, [decisions]);
+
+  const items: FloorItem[] = filtered.map(row => ({
+    key: keyOf(row), deployment: row.deploymentIdentifier, zone: row.zoneName || 'Unassigned zone',
+    tone: row.baselineStatus === 'unknown' ? 'unknown' : toneByKey.get(keyOf(row)) || 'idle', ring: quotedShare(row.conditions),
+  }));
+  const groups = (() => {
+    const byZone = new Map<string, FloorItem[]>();
+    for (const it of items) byZone.set(it.zone, [...(byZone.get(it.zone) || []), it]);
+    return [...byZone.entries()].map(([name, list]) => ({
+      name, icon: 'map' as const,
+      rows: list.map(it => {
+        const row = rows.find(r => keyOf(r) === it.key);
+        return { key: it.key, title: it.deployment, subtitle: `${row?.conditions?.length || 0} conditions · ${row?.baselineVersion ? 'rev ' + row.baselineVersion : 'no baseline'}`, tone: it.tone, badge: it.ring === null ? 'NO QUOTES' : `${it.ring}%` };
+      }),
+    }));
+  })();
+
+  const dash = loading || !!error;
+  const allConditions = rows.flatMap(r => r.conditions || []);
+  const overallQuoted = quotedShare(allConditions);
+  const gaps = decisions.filter(d => (d.coverageResult || '').toLowerCase() === 'gap');
+  const followups = decisions.filter(d => d.followupKey).length;
+  const latestGap = gaps[0];
+
+  return <div className="hf-dashboard" aria-busy={loading}>
+    <div className="hf-rail hf-rail--simple">
+      <div className="hf-rail__context"><small>Site registry</small><strong>{siteRegistryPageId ? `Page ${siteRegistryPageId}` : loading ? 'Loading…' : 'Not configured'}</strong></div>
+      <label className="hf-search"><Icon name="target" size={15} /><input aria-label="Search deployments or zones" placeholder="Search deployment or zone…" value={query} onChange={e => setQuery(e.target.value)} /></label>
+      <div className="hf-rail__actions"><button type="button" className="hf-ai-btn" onClick={() => void loadData()} disabled={loading}><Icon name="refresh" size={17} /><span>{loading ? 'Loading…' : 'Refresh registry'}</span></button></div>
+    </div>
+    {error && <AlertToast title="Registry unavailable" action={<button type="button" className="hf-btn" onClick={() => void loadData()}>Retry</button>}>{error}</AlertToast>}
+
+    <div className="hf-ops-grid hf-ops-grid--global">
+      <div className="hf-col hf-col--left">
+        <Panel icon="robot" title="Devices" meta={<span className="hf-count">{dash ? '—' : filtered.length}</span>} className="hf-panel--compact hf-panel--scroll">
+          <DeviceAccordion groups={dash ? [] : groups} selectedKey={active ? keyOf(active) : undefined} onSelect={setSelected}
+            empty={loading ? 'Loading registry…' : error ? 'Unavailable.' : query ? 'No matching deployments.' : 'No deployments loaded. Configure your Confluence registry in Settings.'} />
+        </Panel>
+      </div>
+      <Panel icon="map" title="Facility floor" className="hf-panel--floor" meta={<span className="hf-zone-select"><small>Zone</small><strong>{active?.zoneName || 'All zones'}</strong></span>}>
+        <FloorMap items={dash ? [] : items} selectedKey={active ? keyOf(active) : undefined} onSelect={setSelected}
+          emptyMessage={error ? 'Restore the registry connection.' : loading ? 'Loading registry…' : 'Configure the registry page in Settings, then register deployments.'}
+          renderDetail={item => {
+            const row = rows.find(r => keyOf(r) === item.key);
+            const recent = decisions.filter(d => `${d.zoneName}/${d.deploymentIdentifier}` === item.key);
+            return <div className={`hf-unit-card hf-unit-card--${item.tone}`}>
+              <header><span className="hf-unit-card__icon"><Icon name="robot" size={14} /></span><span>{item.zone}</span><strong>{item.deployment}</strong></header>
+              <dl>
+                <div><dt>Baseline page</dt><dd>{row?.baselinePageId || 'Not recorded'}</dd></div>
+                <div><dt>Version</dt><dd>{row?.baselineVersion ? `rev ${row.baselineVersion}` : '—'}</dd></div>
+                <div><dt>Conditions</dt><dd>{row?.conditions?.length ?? 0}</dd></div>
+                <div><dt>Quoted</dt><dd>{item.ring === null ? '—' : `${item.ring}%`}</dd></div>
+                <div><dt>Decisions</dt><dd>{recent.length}</dd></div>
+              </dl>
+            </div>;
+          }}
+          overlay={latestGap ? <AlertToast title={`Recorded coverage gap – ${latestGap.deploymentIdentifier}`}><span>Location: <b className="hf-loc">{latestGap.zoneName}</b></span><span>Request: {latestGap.workRequestKey}</span>{latestGap.followupKey && <span>Follow-up: {latestGap.followupKey}</span>}</AlertToast> : null} />
+      </Panel>
+      <div className="hf-col hf-col--right">
+        <div className="hf-kpis">
+          <KpiTile wide label="Registered deployments" value={dash ? '—' : new Set(rows.map(r => r.deploymentIdentifier)).size} unit="Devices" icon="cpu" />
+          <KpiTile label="Zones" value={dash ? '—' : new Set(rows.map(r => r.zoneName)).size} unit="Zones" icon="map" />
+          <KpiTile label="Conditions" value={dash ? '—' : allConditions.length} unit="Baseline" icon="evidence" />
+          <KpiTile label="Recorded gaps" value={historyLoading ? '—' : gaps.length} unit="Gaps" icon="alert" tone="warn" />
+          <KpiTile label="Follow-ups" value={historyLoading ? '—' : followups} unit="Tasks" icon="ticket" />
+        </div>
+        <Panel icon="quote" title="Evidence quality" className="hf-panel--compact">
+          <div className="hf-quality"><GaugeRing value={dash ? null : overallQuoted} size={84} stroke={6} tone={overallQuoted !== null && overallQuoted >= 100 ? 'ok' : 'warn'} label="Quoted baseline conditions" />
+            <p><strong>Quoted baseline conditions</strong><span>Share of registered commissioning conditions backed by a verbatim Confluence quote.</span></p></div>
+        </Panel>
+      </div>
+    </div>
+
+    <Panel icon="bolt" title={<>Commissioning conditions <b className="hf-accent">{active?.deploymentIdentifier || ''}</b></>} meta={active ? <StatusPill tone={active.baselineStatus === 'unknown' ? 'unknown' : 'ok'}>{active.baselineStatus === 'unknown' ? 'No current baseline' : `Baseline rev ${active.baselineVersion ?? '—'}`}</StatusPill> : undefined}>
+      {active?.conditions?.length ? <div className="hf-indicators">
+        {active.conditions.map((c, i) => <IndicatorTile key={c.id || c.attributeName + i} icon={c.quotedText ? 'quote' : 'alert'} label={c.attributeName} value={c.attributeValue} accent={ACCENTS[i % ACCENTS.length]} tone={c.quotedText ? undefined : 'warn'} />)}
+      </div> : <p className="hf-empty">No commissioning conditions available for this selection.</p>}
+      {active?.conditions?.some(c => c.quotedText) && <div className="hf-quotes hf-quotes--list">{active.conditions.filter(c => c.quotedText).map((c, i) => <article key={i}><span className="hf-eyebrow">{c.attributeName}</span><blockquote>{c.quotedText}</blockquote></article>)}</div>}
+    </Panel>
+
+    <Panel icon="chart" title="Review decisions over time" meta={<span className="hf-muted">{historyError ? historyError : `${pad2(decisions.length)} recorded · visible to you`}</span>}>
+      <ActivityChart records={decisions} loading={historyLoading} />
+    </Panel>
   </div>;
 };
