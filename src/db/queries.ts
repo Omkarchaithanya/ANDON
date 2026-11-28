@@ -118,7 +118,14 @@ export const CHANGE_INTENTS_QUERIES = {
 
 export const REVIEW_DECISIONS_QUERIES = {
   findById: `SELECT * FROM review_decisions WHERE id = ?`,
-  findAll: `SELECT * FROM review_decisions ORDER BY created_at DESC, id DESC LIMIT 21 OFFSET ?`,
+  /**
+   * Forge SQL (TiDB) rejects bound parameters in LIMIT/OFFSET ("Incorrect arguments to LIMIT"),
+   * so the offset is inlined only after strict non-negative safe-integer validation.
+   */
+  findAllPage: (offset: number): string => {
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid history offset.');
+    return `SELECT * FROM review_decisions ORDER BY created_at DESC, id DESC LIMIT 21 OFFSET ${offset}`;
+  },
   findByChangeIntentId: `SELECT * FROM review_decisions WHERE change_intent_id = ?`,
   findByDeploymentId: `SELECT * FROM review_decisions WHERE deployment_id = ?`,
   findByFollowupIdempotencyKey: `SELECT * FROM review_decisions WHERE followup_idempotency_key = ?`,

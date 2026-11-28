@@ -469,3 +469,4 @@ button.hf-kpi { cursor: pointer; } button.hf-kpi:hover { background: var(--hf-ti
   .hf-pad__orbit, .hf-rail__track li.is-active small::after { animation: none !important; }
   .hf-rail__window, .hf-ring__bar { transition: none; }
 }
+.hf-boot { display: flex; align-items: center; gap: 10px; padding: 28px; color: var(--hf-dim); font-size: 13px; }

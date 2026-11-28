@@ -589,7 +589,7 @@ export async function getReviewDecisionById(id: string): Promise<ReviewDecision 
 }
 
 export async function getAllReviewDecisions(offset = 0): Promise<ReviewDecision[]> {
-  const result = await executeSql(REVIEW_DECISIONS_QUERIES.findAll, [offset]);
+  const result = await executeSql(REVIEW_DECISIONS_QUERIES.findAllPage(offset), []);
   return (result.rows || []).map((row: any) => {
     const dec: ReviewDecision = mapRow(row, [
       'id',

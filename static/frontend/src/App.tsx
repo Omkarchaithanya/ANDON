@@ -28,26 +28,40 @@ export function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>(Screen.CHANGE_LENS);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>('');
   const [selectedReviewDecisionId, setSelectedReviewDecisionId] = useState<string>('');
-  const [isGlobalPage, setIsGlobalPage] = useState<boolean>(false);
+  // null = Forge context not resolved yet. Rendering the issue workflow before this resolves made
+  // project/global pages call issue-scoped resolvers without an issue (ValidationError in prod logs).
+  const [isGlobalPage, setIsGlobalPage] = useState<boolean | null>(null);
 
   useEffect(() => {
+    let settled = false;
+    const settle = (global: boolean) => { if (!settled) { settled = true; setIsGlobalPage(global); } };
     try {
       if (typeof view?.getContext === 'function') {
         view.getContext().then((ctx: any) => {
-          if (
+          settle(Boolean(
             ctx?.moduleKey === 'andon-global-page' ||
-            ctx?.extension?.type === 'jira:globalPage' || ctx?.extension?.type === 'jira:projectPage'
-          ) {
-            setIsGlobalPage(true);
-          }
+            ctx?.moduleKey === 'andon-project-page' ||
+            ctx?.extension?.type === 'jira:globalPage' || ctx?.extension?.type === 'jira:projectPage' ||
+            (!ctx?.extension?.issue && (ctx?.extension?.project || ctx?.moduleKey?.includes('page')))
+          ));
         }).catch(() => {
-          // Keep default issue panel workflow if getContext is unavailable
+          settle(false); // Keep default issue panel workflow if getContext is unavailable
         });
+      } else {
+        settle(false);
       }
     } catch {
-      // Standby mode
+      settle(false);
     }
   }, []);
+
+  if (isGlobalPage === null) {
+    return (
+      <div className="andon-dashboard-shell hf-shell hf-shell--loading" aria-busy="true">
+        <div className="hf-boot"><span className="hf-dot hf-tone-ok" /> Loading ANDON…</div>
+      </div>
+    );
+  }
 
   if (isGlobalPage) {
     return (
