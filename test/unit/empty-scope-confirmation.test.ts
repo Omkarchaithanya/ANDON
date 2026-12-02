@@ -8,11 +8,13 @@ jest.mock('../../src/db/repository');
 jest.mock('../../src/services/authorization.service');
 jest.mock('../../src/services/confluence.service');
 jest.mock('../../src/services/staleness.service');
+jest.mock('../../src/services/teamwork-graph.service');
+jest.mock('../../src/services/config.service');
 it('returns typed Unknown without mutation for empty scope', async () => {
   jest.resetAllMocks();
   const f = reviewFixture(); f.evidence.declared_scope.conditions = [];
   configureReviewMocks(repository, auth, confluence, staleness, f);
-  const result: any = await handleConfirmRelationship(f.payload, {});
+  const result: any = await handleConfirmRelationship(f.payload, { cloudId: 'cloud' });
   expect(result.status).toBe('unknown');
   expect(result.coverage_result).toBe('unknown');
   expect(result.id).toBeUndefined();

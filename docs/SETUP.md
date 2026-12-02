@@ -1,65 +1,18 @@
-# ANDON: Setup and Deployment Guide
+# Install ANDON for development or judging
 
-## Prerequisites
+**Judge or site administrator?** Start with the owner’s external Forge installation link and the [blank-site judge quickstart](JUDGE-QUICKSTART.md). A code repository or private issue URL is not an installation link. Judges should not run `forge register`. No synthetic seeding button is needed: two real Confluence pages, a native link, and a Jira ticket with fictional text exercise the actual integration.
 
-1. **Node.js**: v18.0.0 or later (Node 20+ recommended)
-2. **Forge CLI**: Install via npm:
-   ```bash
-   npm install -g @forge/cli
-   ```
-3. **Atlassian Developer Account**: Registered at [developer.atlassian.com](https://developer.atlassian.com)
-4. **Atlassian Cloud Site**: A Jira Cloud and Confluence Cloud site where you have administrator privileges.
+**Developer?** Start in the extracted source root. Use a maintained Node 24.x release at least 24.22.1, or 22.x at least 22.23.4. The Forge backend manifest uses `nodejs24.x`. Pinning the project to these two major versions does not imply they are the only runtimes accepted by every Forge CLI release.
 
----
-
-## Installation & Deployment
-
-### 1. Register the Forge App
-Navigate to the root directory `andon` and log in to Forge:
-```bash
-forge login
-forge register
+```sh
+npm ci
+npm --prefix static/frontend ci
+npm run ci
+npm run judge:replay
 ```
 
-### 2. Install Dependencies & Build Frontend
-Install backend and frontend packages:
-```bash
-# In the root andon folder:
-npm install
+The replay calls the same deterministic comparator used by discovery and confirmation. It requires no tenant. Its three fictional inputs do not test Forge LLM extraction or perform writes.
 
-# Build the Custom UI frontend:
-cd static/frontend
-npm install
-npm run build
-cd ../..
-```
+For a real developer installation, use an authorized account for the Forge app in `manifest.yml` and a Jira + Confluence Cloud site. Run `forge login`, `forge lint`, `forge deploy -e development`, and then `forge install -e development`, selecting the intended site and Jira. See [INSTALL.md](INSTALL.md) for environment details. Register a **new app ID only for a separate fork**; do not replace the owner’s app identity when preparing the competition build. Never commit a token or ask a judge to supply a developer token.
 
-### 3. Deploy to Atlassian Cloud
-Deploy the Forge manifest, resolvers, and Custom UI static bundle to the development environment:
-```bash
-forge deploy
-```
-
-### 4. Install into your Jira Cloud Site
-Install the deployed app onto your test site:
-```bash
-forge install
-```
-Select **Jira** as the product and provide your cloud domain (e.g. `your-domain.atlassian.net`).
-
----
-
-## Seeding Synthetic Demonstration Data
-
-To verify the app immediately in your development environment:
-1. Open any Jira issue in a project (or create a task with summary: *"Apply high-gloss clear finish to Aisle 7 next Saturday"*).
-2. Open the **ANDON Shadow Radar** issue panel.
-3. Click the **"Seed Synthetic Demo"** button in the header.
-4. The app populates Forge SQL with:
-   - **Site**: Warehouse Alpha
-   - **Zone**: Aisle 7
-   - **Deployment**: AMR-12 (autonomous mobile robot)
-   - **Condition**: `surface_finish = matte_epoxy`
-   - **Evidence**: AMR-12 Commissioning Record v3
-5. Click **"Run Discovery"** to trigger the Teamwork Graph and LLM pipeline.
-
+On the development site, follow the [site owner’s first-run runbook](OWNER-FIRST-RUN.md) for registration and diagnostics; the [completed product review](JUDGE-GUIDE.md) records the positive and negative cases. A public submission additionally needs production deployment, external sharing, and a separate installation test. See [Forge distribution](https://developer.atlassian.com/platform/forge/distribute-your-apps/).

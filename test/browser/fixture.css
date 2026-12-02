@@ -1,0 +1,32 @@
+html, body, #root {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  background: #0a1311;
+}
+
+.fixture-shell {
+  min-height: 100vh;
+}
+
+.fixture-dashboard {
+  display: block !important;
+  width: 100%;
+  min-width: 0;
+}
+
+.fixture-banner {
+  padding: 7px 22px;
+  border-bottom: 1px solid rgba(150, 200, 180, 0.16);
+  color: #9fb2aa;
+  background: rgba(8, 15, 13, 0.92);
+  font: 10px/1.4 'JetBrains Mono', 'SFMono-Regular', Menlo, Consolas, monospace;
+  letter-spacing: 0.45px;
+  text-transform: uppercase;
+}
+
+.fixture-content {
+  min-width: 0;
+}

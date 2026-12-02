@@ -9,6 +9,7 @@ import { invoke } from '@forge/bridge';
 import { GaugeRing, Icon, IndicatorTile, KpiTile, Panel, StatusPill } from '../components/hf/Primitives';
 import { ActivityChart, ActivityRecord, AlertToast, DeviceAccordion } from '../components/hf/Widgets';
 import { FloorItem, FloorMap } from '../components/hf/FloorMap';
+import { NeedsReviewInbox } from '../components/NeedsReviewInbox';
 import { coverageTone, pad2, quotedShare, Tone, worstTone } from '../lib/status';
 
 interface RegistryCondition { id?: string; attributeName: string; attributeValue: string; quotedText?: string; pageId?: string }
@@ -139,6 +140,8 @@ export const FacilityGlobalView: React.FC = () => {
         </Panel>
       </div>
     </div>
+
+    <NeedsReviewInbox />
 
     <Panel icon="bolt" title={<>Commissioning conditions <b className="hf-accent">{active?.deploymentIdentifier || ''}</b></>} meta={active ? <StatusPill tone={active.baselineStatus === 'unknown' ? 'unknown' : 'ok'}>{active.baselineStatus === 'unknown' ? 'No current baseline' : `Baseline rev ${active.baselineVersion ?? '—'}`}</StatusPill> : undefined}>
       {active?.conditions?.length ? <div className="hf-indicators">

@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { invokeWithTimeout } from './useResolver';
 import { DiscoveryContext, ChangeIntent, PipelineTracePayload } from '../types';
 
@@ -13,6 +13,7 @@ export function useDiscovery() {
   const [jiraStatus, setJiraStatus] = useState<'Verified' | 'Failed' | 'Pending'>('Pending');
   const [confluenceStatus, setConfluenceStatus] = useState<'Verified' | 'Failed' | 'Pending'>('Pending');
   const [graphStatus, setGraphStatus] = useState<'Verified' | 'Failed' | 'Pending'>('Pending');
+  const discoveryInFlight = useRef(false);
 
   const refreshRegistry = useCallback(async () => {
     const regRes: any = await invokeWithTimeout('getSiteRegistry');
@@ -107,7 +108,8 @@ export function useDiscovery() {
   }, [loadContext]);
 
   const triggerDiscovery = useCallback(async () => {
-    if (!context?.issueKey) return;
+    if (!context?.issueKey || discoveryInFlight.current) return;
+    discoveryInFlight.current = true;
     setLoading(true);
     setError(null);
     setPipelineTrace(null);
@@ -123,16 +125,18 @@ export function useDiscovery() {
       }
       if (traceResult) {
         setPipelineTrace(traceResult);
-        if (traceResult.status === 'UNKNOWN' && traceResult.reason) {
-          setError(traceResult.reason);
-        }
       }
       await loadContext(traceResult?.reason || 'Discovery completed; inspect the returned evidence before review.');
-      if (traceResult?.status === 'UNKNOWN' && traceResult.reason) setError(traceResult.reason);
+      // A completed UNKNOWN is evidence of an inconclusive run, not a failed
+      // context transport. Do not let the context refresh re-select an older
+      // successful candidate while this newer trace is on screen.
+      if (traceResult?.status === 'UNKNOWN') setCandidates([]);
       setGraphStatus(traceResult?.linkedPageCount > 0 ? 'Verified' : traceResult?.stepReached === 'CONTEXT' ? 'Failed' : 'Pending');
     } catch (err: any) {
+      setCandidates([]);
       setError(err?.message || 'Failed to run discovery.');
     } finally {
+      discoveryInFlight.current = false;
       setLoading(false);
     }
   }, [context?.issueKey, loadContext, pipelineTrace?.status]);

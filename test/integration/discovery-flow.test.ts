@@ -37,6 +37,7 @@ beforeEach(() => {
 it('discovers through the live graph service contract and binds baseline IDs', async () => {
   const result = await executeBoundedPipeline('100', undefined, 'cloud', prepared);
   expect(result.status).toBe('COMPLETED');
+  expect(result.quoteVerified).toBe(true);
   expect(result.changeIntentId).toBe('intent');
   expect(repository.insertChangeIntent).toHaveBeenCalledWith(expect.objectContaining({ deployment_id: 'dep', baseline_evidence_id: 'ev' }));
 });
@@ -44,6 +45,16 @@ it('returns Unknown when graph has no accessible links', async () => {
   (graph.getLinkedConfluencePages as jest.Mock).mockResolvedValue([]);
   const result = await executeBoundedPipeline('100', undefined, 'cloud', prepared);
   expect(result.status).toBe('UNKNOWN'); expect(result.reason).toContain('Graph returned nothing');
+  expect(result.quoteVerified).toBe(false);
+  expect(repository.insertChangeIntent).not.toHaveBeenCalled();
+});
+
+it('does not mark quotes verified when the baseline revision is stale', async () => {
+  (confluence.getPageWithVersion as jest.Mock).mockImplementation(async id => id === '300' ? { version: 1, content: 'North Bay' } : { version: 4, content: 'matte epoxy' });
+  const result = await executeBoundedPipeline('100', undefined, 'cloud', prepared);
+  expect(result.status).toBe('UNKNOWN');
+  expect(result.reason).toContain('Baseline revision or quote changed');
+  expect(result.quoteVerified).toBe(false);
   expect(repository.insertChangeIntent).not.toHaveBeenCalled();
 });
 it('never skips a missing baseline from graph', async () => {

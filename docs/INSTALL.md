@@ -6,7 +6,7 @@ This guide documents the installation, environment configuration, and deployment
 
 ## 1. Prerequisites & Environment Compatibility
 
-- **Node.js LTS:** Forge CLI 15 requires Node.js `^22.23.4` or `^24.22.1` or `>=26.12.1` (Note: `24.18.0` is not accepted by Forge CLI 15). Check with `node --version`.
+- **Project Node.js policy:** use 24.x at or above 24.22.1 (recommended), or 22.x at or above 22.23.4. Check with `node --version`. The Forge manifest uses `nodejs24.x`; the CLI package may support additional Node lines outside this project’s test policy.
 - **Package Manager:** `npm` (>= `10.x`). Check with `npm --version`.
 - **Forge CLI:** Installed globally or run via `npx @forge/cli`. Verify with:
   ```powershell
@@ -42,9 +42,9 @@ Always run commands from the root directory of the application:
 
 ```powershell
 # 1. Install dependencies
-npm install
+npm ci
 cd static/frontend
-npm install
+npm ci
 npm run build
 cd ../..
 

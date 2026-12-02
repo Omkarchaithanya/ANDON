@@ -15,11 +15,13 @@
     "test": "jest --config jest.config.js",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "ci": "node scripts/check-node.js && npm run lint && npm run test && npm run build && node scripts/no-fakes.js && node scripts/secret-scan.js && npm run eval:run && npm run verify:mechanisms",
-    "verify:platform": "forge lint"
+    "ci": "node scripts/check-node.js && npm run lint && npm run test && npm run build && node scripts/no-fakes.js && node scripts/secret-scan.js && npm run eval:run && npm run verify:mechanisms && npm run judge:replay",
+    "test:browser": "python3 test/browser/acceptance.py && python3 test/browser/setup-readiness.py && python3 test/browser/review-package-acceptance.py && python3 test/browser/intake-acceptance.py && python3 test/browser/continuity-acceptance.py",
+    "verify:platform": "forge lint",
+    "judge:replay": "ts-node scripts/judge-replay.ts"
   },
   "engines": {
-    "node": ">=22.23.4"
+    "node": "^22.23.4 || ^24.22.1"
   },
   "dependencies": {
     "@forge/api": "8.5.0",
@@ -30,7 +32,10 @@
     "zod": "4.6.7"
   },
   "overrides": {
-    "@forge/manifest": { "glob": "14.0.6", "minimatch": "11.0.9" }
+    "@forge/manifest": {
+      "glob": "14.0.6",
+      "minimatch": "11.0.9"
+    }
   },
   "devDependencies": {
     "@types/jest": "^29.5.14",

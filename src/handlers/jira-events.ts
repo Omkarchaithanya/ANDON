@@ -9,12 +9,14 @@ import { ActionType, DiscoveryStatus, SourceType } from '../models/enums';
 import * as repository from '../db/repository';
 import { computeJiraIssueFingerprint } from '../utils/content-fingerprint';
 import { adfToPlainText } from '../utils/adf';
+import { ingestJiraEvent } from '../services/intake.service';
 
 /**
  * Handles Jira issue updated/created events.
  * Recomputes content fingerprint and marks change intents stale ONLY when the fingerprint changed.
  */
 export async function onJiraEvent(event: any, _context?: any): Promise<void> {
+  await ingestJiraEvent(event);
   const issueKey = event?.issue?.key || event?.issueKey;
   const issueId = event?.issue?.id || event?.issueId;
 

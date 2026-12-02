@@ -102,16 +102,19 @@ function normalise(value: string): string {
  * a lookup map keyed by normalised attribute name.
  *
  * @param scope - The declared evidence scope.
- * @returns A map from normalised attribute name to declared value.
+ * @returns A map from normalised attribute name to all declared values.
  */
-function buildScopeLookup(scope: DeclaredScope): Map<string, string> {
-  const lookup = new Map<string, string>();
+function buildScopeLookup(scope: DeclaredScope): Map<string, string[]> {
+  const lookup = new Map<string, string[]>();
 
   if (scope && scope.conditions && Array.isArray(scope.conditions)) {
     for (const condition of scope.conditions) {
       const val = condition.declared_value !== undefined ? condition.declared_value : condition.attribute_value;
-      if (condition.attribute_name && val !== undefined) {
-        lookup.set(normalise(condition.attribute_name), val);
+      if (condition.attribute_name && typeof val === 'string') {
+        const attribute = normalise(condition.attribute_name);
+        const declaredValues = lookup.get(attribute) ?? [];
+        declaredValues.push(val);
+        lookup.set(attribute, declaredValues);
       }
     }
   }
@@ -217,15 +220,13 @@ function buildScopeLookup(scope: DeclaredScope): Map<string, string> {
         };
       }
 
-      // Attribute exists — compare values
-      const declaredValue = scopeLookup.get(normalisedAttribute)!;
+      // Attribute exists — compare against every declared value. A scope may
+      // intentionally declare a set of accepted values for one attribute.
+      const declaredValues = scopeLookup.get(normalisedAttribute)!;
 
       // Handle null/undefined declared value → UNKNOWN
-      if (
-        declaredValue === null ||
-        declaredValue === undefined ||
-        declaredValue.trim() === ''
-      ) {
+      const usableDeclaredValues = declaredValues.filter((value) => value.trim() !== '');
+      if (usableDeclaredValues.length === 0) {
         missing.push({ attribute: proposedCondition.attribute_name });
         return {
           result: CoverageResult.UNKNOWN,
@@ -237,12 +238,19 @@ function buildScopeLookup(scope: DeclaredScope): Map<string, string> {
         };
       }
 
-      const conditionMatch = compareConditionValue(
-        proposedCondition.attribute_name,
-        proposedCondition.proposed_value,
-        proposedCondition.attribute_name,
-        declaredValue
-      );
+      const conditionMatch = usableDeclaredValues
+        .map((declaredValue) => compareConditionValue(
+          proposedCondition.attribute_name,
+          proposedCondition.proposed_value,
+          proposedCondition.attribute_name,
+          declaredValue
+        ))
+        .find((match) => match.matches) ?? compareConditionValue(
+          proposedCondition.attribute_name,
+          proposedCondition.proposed_value,
+          proposedCondition.attribute_name,
+          usableDeclaredValues[0]
+        );
 
       if (conditionMatch.matches) {
         matched.push({
@@ -256,7 +264,7 @@ function buildScopeLookup(scope: DeclaredScope): Map<string, string> {
           missing,
           explanation:
             `Proposed value "${proposedCondition.proposed_value}" for "${proposedCondition.attribute_name}" ` +
-            `matches declared scope value "${declaredValue}". ${conditionMatch.reason}`,
+            `matches declared scope value(s) "${usableDeclaredValues.join(', ')}". ${conditionMatch.reason}`,
         };
       }
 
@@ -279,7 +287,7 @@ function buildScopeLookup(scope: DeclaredScope): Map<string, string> {
             alternative_evidence_id: altCoverage.evidence_id,
             explanation:
               `Proposed value "${proposedCondition.proposed_value}" differs from primary scope ` +
-              `value "${declaredValue}" for "${proposedCondition.attribute_name}", but alternative ` +
+              `value "${usableDeclaredValues.join(', ')}" for "${proposedCondition.attribute_name}", but alternative ` +
               `evidence (${altCoverage.evidence_id}) covers the proposed value.`,
           };
         }
@@ -289,12 +297,12 @@ function buildScopeLookup(scope: DeclaredScope): Map<string, string> {
       unmatched.push({
         attribute: proposedCondition.attribute_name,
         expected: proposedCondition.proposed_value,
-        actual: declaredValue,
+        actual: usableDeclaredValues.join(', '),
       });
 
       const explanation =
         `The selected baseline does not establish coverage of the proposed "${proposedCondition.proposed_value}" condition ` +
-        `(declared: "${declaredValue}" for "${proposedCondition.attribute_name}"). This is a prospective coverage gap that requires review.`;
+        `(declared: "${usableDeclaredValues.join(', ')}" for "${proposedCondition.attribute_name}"). This is a prospective coverage gap that requires review.`;
 
       return {
         result: CoverageResult.GAP,
@@ -370,9 +378,8 @@ export function findAlternativeCoverage(
   }
 
   const normAttribute = normalise(proposedCondition.attribute_name);
-  const normProposedValue = normalise(proposedCondition.proposed_value);
-  const normCurrentValue = proposedCondition.current_value
-    ? normalise(proposedCondition.current_value)
+  const currentValue = proposedCondition.current_value?.trim()
+    ? proposedCondition.current_value
     : null;
 
   for (const evidence of allEvidence) {
@@ -392,19 +399,35 @@ export function findAlternativeCoverage(
       continue;
     }
 
-    const coveredValues = matchingConditions.map((c: any) => {
+    const coveredValues: string[] = matchingConditions.map((c: any) => {
       const val = c.declared_value !== undefined ? c.declared_value : c.attribute_value;
-      return normalise(val || '');
+      return typeof val === 'string' ? val : '';
     });
 
-    const newValueCovered = coveredValues.includes(normProposedValue);
-    const oldValueCovered = normCurrentValue !== null ? coveredValues.includes(normCurrentValue) : false;
+    const newValueCovered = coveredValues.some((value) =>
+      value !== '' && compareConditionValue(
+        proposedCondition.attribute_name,
+        proposedCondition.proposed_value,
+        proposedCondition.attribute_name,
+        value
+      ).matches
+    );
+    const oldValueCovered = currentValue !== null
+      ? coveredValues.some((value) =>
+        value !== '' && compareConditionValue(
+          proposedCondition.attribute_name,
+          currentValue,
+          proposedCondition.attribute_name,
+          value
+        ).matches
+      )
+      : false;
 
     if (newValueCovered) {
       const evidenceId = evidence.id || (evidence as any).evidence_revision_id || '';
       return {
         evidence_id: evidenceId,
-        covers_both: newValueCovered && (normCurrentValue === null || oldValueCovered),
+        covers_both: newValueCovered && (currentValue === null || oldValueCovered),
         old_value_covered: oldValueCovered,
         new_value_covered: true,
       };

@@ -4,7 +4,7 @@ import * as repository from '../db/repository';
 import * as jira from '../services/jira.service';
 import * as auth from '../services/authorization.service';
 import * as access from '../services/access.service';
-import { verifyReviewSources, assertSnapshotMatches } from '../services/review-integrity.service';
+import { verifyReviewSources, assertSnapshotMatches, assertDispatchableCoverage } from '../services/review-integrity.service';
 import * as configService from '../services/config.service';
 import { createHash } from 'crypto';
 
@@ -29,7 +29,7 @@ function followupText(reviewId: string) {
   };
 }
 
-export async function handleApproveFollowup(payload: any, _context: any): Promise<any> {
+export async function handleApproveFollowup(payload: any, context: any): Promise<any> {
   const { user, review, intent, deployment, evidence } = await loadAuthorizedReview(payload?.reviewDecisionId);
   if (!(await auth.canApproveFollowup(user.accountId, deployment.id))) throw new AuthorizationError('Reviewer permission is required.');
   if (review.followup_creation_status === FollowupCreationStatus.CREATED) {
@@ -51,7 +51,8 @@ export async function handleApproveFollowup(payload: any, _context: any): Promis
   }
   const current = access.selectCurrentEvidence(await repository.getEvidenceRevisionsByDeploymentId(deployment.id));
   if (current.id !== evidence.id) throw new ValidationError('A new baseline was published. Rediscover and review it.');
-  assertSnapshotMatches(review, await verifyReviewSources(intent, evidence));
+  assertSnapshotMatches(review, await verifyReviewSources(intent, evidence, context?.cloudId));
+  assertDispatchableCoverage(intent, evidence, review);
   const config = await configService.getValidatedConfig();
   const projectKey = config.defaultFollowupProjectKey;
   if (!projectKey || payload.targetProjectKey !== projectKey) throw new ValidationError('Use the administrator-configured follow-up project.');
@@ -77,14 +78,37 @@ export async function handleApproveFollowup(payload: any, _context: any): Promis
   return { success: true, issueId: created.id, issueKey: created.key };
 }
 
-export async function handleGetReviewPackage(payload: any, _context: any): Promise<any> {
+export async function handleGetReviewPackage(payload: any, context: any): Promise<any> {
   const { review, intent, deployment, evidence } = await loadAuthorizedReview(payload?.reviewDecisionId);
   const zone = await repository.getZoneById(deployment.zone_id);
   const coverageDetail = typeof review.coverage_detail === 'string' ? JSON.parse(review.coverage_detail) : review.coverage_detail;
+  const sourceIssue = await jira.getIssue(intent.jira_issue_id);
+  const sourceDueDate = sourceIssue.fields?.duedate;
+  const recordedDueDate = typeof sourceDueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sourceDueDate) ? sourceDueDate : null;
   const config = await configService.getValidatedConfig();
   const procedures = Array.isArray(evidence.metadata?.procedures) ? evidence.metadata.procedures : [];
+  const declaredScope = evidence.declared_scope && typeof evidence.declared_scope === 'object' ? evidence.declared_scope : null;
+  const relevantAttribute = String(intent.proposed_attribute || '').trim().toLowerCase();
+  const registeredValues = Array.isArray(declaredScope?.conditions)
+    ? declaredScope.conditions
+      .filter((condition: any) => String(condition?.attribute_name || '').trim().toLowerCase() === relevantAttribute)
+      .map((condition: any) => condition?.declared_value ?? condition?.attribute_value)
+      .filter((value: unknown): value is string => typeof value === 'string' && value.trim().length > 0)
+    : [];
+  let sourceState = evidence.status === 'current' && review.review_status !== ReviewStatus.STALE ? 'CURRENT' : 'STALE';
+  let sourceStateReason: string | undefined;
+  if (sourceState === 'CURRENT') {
+    try {
+      assertSnapshotMatches(review, await verifyReviewSources(intent, evidence, context?.cloudId));
+    } catch {
+      sourceState = 'STALE';
+      sourceStateReason = 'Current source revisions or registry membership could not be verified. Rediscover before dispatch.';
+    }
+  }
   return {
     reviewDecision: review, changeIntent: intent, deployment, evidence, coverageDetail,
+    sourceState, sourceStateReason, recordedDueDate,
+    registeredConditionSet: { attributeName: intent.proposed_attribute, values: registeredValues },
     responsibleReviewer: { accountId: deployment.owner_account_id || null, displayName: deployment.owner_account_id || 'Unassigned',
       deploymentIdentifier: deployment.deployment_identifier, zoneName: zone?.name || 'Unknown' },
     applicableProcedures: procedures, requiresExpertDefinition: procedures.length === 0,

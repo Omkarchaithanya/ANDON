@@ -14,6 +14,8 @@ import { z } from 'zod';
 export interface AppConfiguration {
   siteRegistryPageId: string;
   defaultFollowupProjectKey: string;
+  /** Empty means the native Needs Review intake is disabled. */
+  needsReviewIntakeProjectKey: string;
   environment: 'production' | 'staging' | 'development';
   reviewerPolicyMode: 'owner_only' | 'configured_list';
   allowedReviewerAccountIds?: string[];
@@ -23,6 +25,7 @@ export interface AppConfiguration {
 export const CONFIG_KEYS = {
   SITE_REGISTRY_PAGE_ID: 'SITE_REGISTRY_PAGE_ID',
   DEFAULT_FOLLOWUP_PROJECT_KEY: 'DEFAULT_FOLLOWUP_PROJECT_KEY',
+  NEEDS_REVIEW_INTAKE_PROJECT_KEY: 'NEEDS_REVIEW_INTAKE_PROJECT_KEY',
   ENVIRONMENT: 'ENVIRONMENT',
   REVIEWER_POLICY: 'REVIEWER_POLICY',
   MAX_TRAVERSAL_DEPTH: 'MAX_TRAVERSAL_DEPTH',
@@ -35,6 +38,7 @@ export const CONFIG_KEYS = {
 export async function getValidatedConfig(): Promise<AppConfiguration> {
   const siteRegistryPageId = await repository.getAppConfig(CONFIG_KEYS.SITE_REGISTRY_PAGE_ID);
   const defaultFollowupProjectKey = await repository.getAppConfig(CONFIG_KEYS.DEFAULT_FOLLOWUP_PROJECT_KEY);
+  const needsReviewIntakeProjectKey = await getNeedsReviewIntakeProjectKey();
   const environment = ((await repository.getAppConfig(CONFIG_KEYS.ENVIRONMENT)) || 'production') as AppConfiguration['environment'];
   const reviewerPolicyRaw = await repository.getAppConfig(CONFIG_KEYS.REVIEWER_POLICY);
 
@@ -63,6 +67,7 @@ export async function getValidatedConfig(): Promise<AppConfiguration> {
   return {
     siteRegistryPageId: siteRegistryPageId!,
     defaultFollowupProjectKey: defaultFollowupProjectKey || '',
+    needsReviewIntakeProjectKey,
     environment,
     reviewerPolicyMode: reviewerPolicy.mode,
     allowedReviewerAccountIds: reviewerPolicy.allowed_account_ids,
@@ -76,6 +81,7 @@ export async function updateConfiguration(config: Partial<AppConfiguration>): Pr
   const validated = z.object({
     siteRegistryPageId: z.string().trim().regex(/^\d+$/).optional(),
     defaultFollowupProjectKey: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_]*$/).optional(),
+    needsReviewIntakeProjectKey: z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_]*$/).or(z.literal('')).optional(),
     environment: z.enum(['production', 'staging', 'development']).optional(),
     reviewerPolicyMode: z.enum(['owner_only', 'configured_list']).optional(),
     allowedReviewerAccountIds: z.array(z.string().trim().min(1).max(128)).max(100).optional(),
@@ -94,6 +100,10 @@ export async function updateConfiguration(config: Partial<AppConfiguration>): Pr
     await repository.setAppConfig(CONFIG_KEYS.DEFAULT_FOLLOWUP_PROJECT_KEY, config.defaultFollowupProjectKey.trim().toUpperCase());
   }
 
+  if (config.needsReviewIntakeProjectKey !== undefined) {
+    await repository.setAppConfig(CONFIG_KEYS.NEEDS_REVIEW_INTAKE_PROJECT_KEY, config.needsReviewIntakeProjectKey.trim().toUpperCase());
+  }
+
   if (config.environment !== undefined) {
     if (!['production', 'staging', 'development'].includes(config.environment)) {
       throw new ValidationError('Invalid environment. Must be production, staging, or development.');
@@ -110,3 +120,8 @@ export async function updateConfiguration(config: Partial<AppConfiguration>): Pr
   }
 }
 
+/** Opt-in only: an empty or malformed stored value disables event intake. */
+export async function getNeedsReviewIntakeProjectKey(): Promise<string> {
+  const value = await repository.getAppConfig(CONFIG_KEYS.NEEDS_REVIEW_INTAKE_PROJECT_KEY);
+  return value && /^[A-Za-z][A-Za-z0-9_]*$/.test(value.trim()) ? value.trim().toUpperCase() : '';
+}

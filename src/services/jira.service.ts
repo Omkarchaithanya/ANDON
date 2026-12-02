@@ -197,7 +197,7 @@ export async function getIssue(issueIdOrKey: string): Promise<JiraIssue> {
     response = await api
       .asUser()
       .requestJira(
-        route`/rest/api/3/issue/${issueIdOrKey}?fields=summary,description,status,issuetype,project,created,updated,creator,assignee`
+        route`/rest/api/3/issue/${issueIdOrKey}?fields=summary,description,status,issuetype,project,created,updated,creator,assignee,duedate`
       );
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);

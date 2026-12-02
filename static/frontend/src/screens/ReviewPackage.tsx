@@ -1,14 +1,19 @@
 import React, { useEffect, useState } from 'react';
 import { useReviewState } from '../hooks/useReviewState';
+import { dispatchBlockReason } from '../lib/reviewPackageViewModel';
+import { SourceLink } from '../components/SourceLink';
+import { HandoffOutcomeStatus } from '../types';
 
 interface ReviewPackageProps {
   reviewDecisionId: string;
   onBack: () => void;
+  onMutationComplete?: () => void;
 }
 
 export const ReviewPackage: React.FC<ReviewPackageProps> = ({
   reviewDecisionId,
   onBack,
+  onMutationComplete,
 }) => {
   const {
     packageData,
@@ -16,11 +21,14 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
     error,
     loadReviewPackage,
     approveFollowup,
+    checkFollowupOutcome,
   } = useReviewState();
 
   const [createdIssueKey, setCreatedIssueKey] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [handoffOutcome, setHandoffOutcome] = useState<{ status: HandoffOutcomeStatus; issueKey?: string; readOnly?: boolean } | null>(null);
+  const [isCheckingOutcome, setIsCheckingOutcome] = useState(false);
 
   const [targetProject, setTargetProject] = useState('');
   const [summary, setSummary] = useState('');
@@ -36,6 +44,7 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
     if (packageData?.createdIssueKey) {
       setCreatedIssueKey(packageData.createdIssueKey);
     }
+    if (packageData?.handoffOutcome) setHandoffOutcome(packageData.handoffOutcome);
     if (packageData?.followUp) {
       if (packageData.followUp.projectKey) setTargetProject(packageData.followUp.projectKey);
       if (packageData.followUp.summary) setSummary(packageData.followUp.summary);
@@ -44,6 +53,7 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
   }, [packageData]);
 
   const handleApprove = async () => {
+    if (handoffOutcome?.status === 'pending' || handoffOutcome?.status === 'uncertain') return;
     setIsSubmitting(true);
     setSubmitError(null);
     try {
@@ -57,14 +67,43 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
       );
 
       if (res && (res.issueKey || res.createdIssueKey)) {
-        setCreatedIssueKey(res.issueKey || res.createdIssueKey);
+        const issueKey = res.issueKey || res.createdIssueKey;
+        setCreatedIssueKey(issueKey);
+        setHandoffOutcome({ status: res.duplicate ? 'replayed' : 'created', issueKey });
+        onMutationComplete?.();
+      } else if (res?.status) {
+        setHandoffOutcome({ status: res.status, issueKey: res.issueKey, readOnly: true });
       } else {
         throw new Error('Follow-up task created without returned issue key.');
       }
     } catch (err: any) {
       setSubmitError(err?.message || 'Failed to dispatch follow-up task.');
+      // A timeout or pending claim is resolved only through a read-only check;
+      // never retry creation from the browser after an ambiguous response.
+      try {
+        const checked: any = await checkFollowupOutcome(reviewDecisionId);
+        if (checked?.status === 'pending' || checked?.status === 'uncertain' || checked?.status === 'created') {
+          setHandoffOutcome({ status: checked.reconciled || checked.duplicate ? 'replayed' : checked.status, issueKey: checked.issueKey, readOnly: true });
+          setSubmitError(null);
+          onMutationComplete?.();
+        }
+      } catch { /* Preserve the original mutation error and let the user retry the read-only check. */ }
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleCheckOutcome = async () => {
+    setIsCheckingOutcome(true);
+    setSubmitError(null);
+    try {
+      const checked: any = await checkFollowupOutcome(reviewDecisionId);
+      setHandoffOutcome({ status: checked?.status || 'uncertain', issueKey: checked?.issueKey, readOnly: true });
+      if (checked?.issueKey) setCreatedIssueKey(checked.issueKey);
+    } catch (err: any) {
+      setSubmitError(err?.message || 'The persisted handoff outcome could not be checked.');
+    } finally {
+      setIsCheckingOutcome(false);
     }
   };
 
@@ -92,6 +131,7 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
   if (!reviewDecisionId || !packageData) {
     return (
       <div className="review-package-view">
+        {error && <div className="redline-alert-box alert-error" role="alert"><strong>Review package unavailable:</strong> {error}</div>}
         <div className="empty-state-card andon-card">
           <div className="empty-state-glyph">📦</div>
           <h3 className="empty-state-title">
@@ -108,7 +148,8 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
     );
   }
 
-  const isGap = packageData.coverageStatus !== 'COVERED';
+  const dispatchBlockedReason = dispatchBlockReason(packageData);
+  const statusClass = packageData.decisionBasis.integrityIssue ? 'pill-unknown' : packageData.coverageStatus === 'GAP' ? 'pill-gap' : packageData.coverageStatus === 'COVERED' ? 'pill-covered' : 'pill-unknown';
 
   return (
     <div className="review-package-view" aria-label="Review Package &amp; Handoff Screen">
@@ -131,14 +172,22 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
         </div>
       )}
 
+      <div className="andon-card continuity-source-receipt" aria-label="Authorized source receipt">
+        <div><span className="basis-label">ORIGINAL REQUEST</span><SourceLink kind="jira" id={packageData.originalRequestKey} label={packageData.originalRequestKey || 'Request unavailable'} /></div>
+        <div><span className="basis-label">RECORDED DUE DATE</span><strong>{packageData.recordedDueDate || 'No date recorded'}</strong></div>
+        <div><span className="basis-label">BASELINE</span><SourceLink kind="confluence" id={packageData.sourcePageId} label={packageData.evidenceSourceRef} /></div>
+      </div>
+
       {/* Coverage Status Evaluation Card */}
       <div className="andon-card coverage-evaluation-card">
         <div className="coverage-eval-header">
           <div className="eval-status-group">
-            <span className={`eval-status-pill ${isGap ? 'pill-gap' : 'pill-covered'}`}>
-              {packageData.coverageStatus === 'UNKNOWN'
+            <span className={`eval-status-pill ${statusClass}`}>
+              {packageData.decisionBasis.integrityIssue
+                ? 'RECORDED RESULT · EVIDENCE INCOMPLETE'
+                : packageData.coverageStatus === 'UNKNOWN'
                 ? 'UNKNOWN COVERAGE STATUS'
-                : isGap
+                : packageData.coverageStatus === 'GAP'
                 ? 'PROSPECTIVE COVERAGE GAP'
                 : 'COVERED BY BASELINE'}
             </span>
@@ -167,11 +216,16 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
                 packageData.coverageDetails.map((cond, idx) => (
                   <tr key={idx}>
                     <td><strong>{cond.conditionName}</strong></td>
-                    <td><code>{cond.actualValue}</code></td>
+                    <td>
+                      <code>{cond.actualValue || 'Unavailable'}</code>
+                      {cond.allowedValues && cond.allowedValues.length > 0 && (
+                        <div className="allowed-set-note">Registered set: {cond.allowedValues.join(' · ')}</div>
+                      )}
+                    </td>
                     <td><code className="code-proposed">{cond.expectedValue}</code></td>
                     <td>
-                      <span className={cond.isCovered ? 'badge-covered' : 'badge-gap'}>
-                        {cond.isCovered ? 'COVERED' : 'GAP'}
+                      <span className={cond.status === 'COVERED' ? 'badge-covered' : cond.status === 'GAP' ? 'badge-gap' : 'badge-unknown'}>
+                        {cond.status}
                       </span>
                     </td>
                   </tr>
@@ -186,6 +240,26 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className="andon-card decision-basis-card" aria-label="Decision basis">
+        <div className="card-top-row">
+          <div className="card-title-group">
+            <span className="header-icon">⊙</span>
+            <h3 className="card-heading">Decision basis</h3>
+          </div>
+          <span className={`source-state-tag source-state-${packageData.sourceState.toLowerCase()}`}>{packageData.sourceState}</span>
+        </div>
+        <div className="decision-basis-grid">
+          <div><span className="basis-label">MATCHED</span><p>{packageData.decisionBasis.matched.length > 0 ? packageData.decisionBasis.matched.join(', ') : 'None recorded'}</p></div>
+          <div><span className="basis-label">DID NOT MATCH</span><p>{packageData.decisionBasis.didNotMatch.length > 0 ? packageData.decisionBasis.didNotMatch.join(', ') : 'None recorded'}</p></div>
+          <div><span className="basis-label">MISSING / UNAVAILABLE</span><p>{packageData.decisionBasis.missing.length > 0 ? packageData.decisionBasis.missing.join(', ') : 'None recorded'}</p></div>
+        </div>
+        {packageData.decisionBasis.integrityIssue && <p role="status"><strong>Evidence check:</strong> {packageData.decisionBasis.integrityIssue}</p>}
+        <p className="decision-basis-source"><strong>Source revision:</strong> {packageData.decisionBasis.sourceRevision}</p>
+        {packageData.sourceStateReason && <p className="decision-basis-source"><strong>Source verification:</strong> {packageData.sourceStateReason}</p>}
+        <p className="decision-basis-action"><strong>Human action:</strong> {packageData.decisionBasis.humanAction}</p>
+        <p className="decision-basis-disclaimer">{packageData.decisionBasis.notAuthorization}</p>
       </div>
 
       {/* Two-Clock Timeline Card */}
@@ -244,8 +318,9 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
             <div className="success-content">
               <h4 className="success-title">Follow-up Task Dispatched Successfully</h4>
               <p className="success-msg">
-                Created Jira engineering task <strong>{createdIssueKey}</strong> in project <strong>{targetProject}</strong>.
+                {handoffOutcome?.status === 'replayed' ? 'Replayed the recorded Jira engineering task' : 'Created Jira engineering task'} <strong>{createdIssueKey}</strong> in project <strong>{targetProject}</strong>.
               </p>
+              <SourceLink kind="jira" id={createdIssueKey} label={`Open ${createdIssueKey}`} />
             </div>
           </div>
         ) : (
@@ -296,14 +371,26 @@ export const ReviewPackage: React.FC<ReviewPackageProps> = ({
 
             <p>Follow-ups contain a review reference only. Source excerpts remain protected by Jira and Confluence permissions.</p>
 
+            {handoffOutcome && ['pending', 'uncertain'].includes(handoffOutcome.status) && (
+              <div className="handoff-outcome-warning" role="status">
+                <strong>{handoffOutcome.status === 'pending' ? 'Follow-up creation is pending.' : 'Follow-up outcome is uncertain.'}</strong>
+                <span>No second Jira task will be created while this outcome is {handoffOutcome.status}. Check the persisted outcome instead.</span>
+                <button type="button" className="btn btn-outline-subtle btn-sm" onClick={() => void handleCheckOutcome()} disabled={isCheckingOutcome}>
+                  {isCheckingOutcome ? 'Checking persisted outcome…' : 'Check outcome (read-only)'}
+                </button>
+              </div>
+            )}
+            {handoffOutcome?.status === 'failed' && <p className="handoff-outcome-failed" role="status">The recorded handoff failed. No task key is available; review the error before retrying.</p>}
+
             <div className="form-actions-row">
               <button
                 className="btn btn-inspect-orange btn-lg"
                 onClick={handleApprove}
-                disabled={isSubmitting || !targetProject.trim() || packageData.coverageStatus !== 'GAP'}
+                disabled={isSubmitting || isCheckingOutcome || !targetProject.trim() || Boolean(dispatchBlockedReason) || handoffOutcome?.status === 'pending' || handoffOutcome?.status === 'uncertain'}
               >
                 {isSubmitting ? 'Dispatching Task...' : `Approve & Dispatch Engineering Follow-up (${targetProject}) ➔`}
               </button>
+              {dispatchBlockedReason && <p className="dispatch-blocked-reason" role="status">{dispatchBlockedReason}</p>}
             </div>
           </div>
         )}

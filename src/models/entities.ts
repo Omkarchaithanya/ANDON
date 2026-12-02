@@ -230,6 +230,13 @@ export interface AppConfig {
 /**
  * Snapshot of monitored source documents at review time.
  */
+export interface SourceMembershipEvidence {
+  root_page_id: string;
+  target_page_id: string;
+  relationship: 'direct_linked_confluence_page';
+  checked_at: string;
+}
+
 export interface SourceVersionSnapshot {
   sources: Array<{
     source_type: SourceType;
@@ -238,6 +245,7 @@ export interface SourceVersionSnapshot {
     fingerprint?: string;
     checked_at: string;
   }>;
+  membership?: SourceMembershipEvidence;
 }
 
 /**
@@ -320,4 +328,3 @@ export interface ConditionSummary {
   attribute_value: string;
   source_page_id?: string;
 }
-

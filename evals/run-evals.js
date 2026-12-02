@@ -237,6 +237,8 @@ async function runEvaluation() {
   console.log('🧪 ANDON SPLIT EVALUATION HARNESS (DEV + TEST SPLITS)');
   console.log('======================================================================\n');
 
+  const devTotal = EVAL_CASES.filter(c => c.split === 'dev').length;
+  const testTotal = EVAL_CASES.length - devTotal;
   let passed = 0;
   let devPassed = 0;
   let testPassed = 0;
@@ -302,9 +304,9 @@ async function runEvaluation() {
   }
 
   console.log('\n----------------------------------------------------------------------');
-  console.log(`Development Split: ${devPassed}/8 (${((devPassed/8)*100).toFixed(1)}%)`);
-  console.log(`Held-Out Test Split: ${testPassed}/8 (${((testPassed/8)*100).toFixed(1)}%)`);
-  console.log(`Total Accuracy: ${passed}/${EVAL_CASES.length} (${((passed/EVAL_CASES.length)*100).toFixed(1)}%)`);
+  console.log(`Development Split: ${devPassed}/${devTotal}`);
+  console.log(`Held-Out Test Split: ${testPassed}/${testTotal}`);
+  console.log(`Deterministic fixture pass rate: ${passed}/${EVAL_CASES.length} (${((passed/EVAL_CASES.length)*100).toFixed(1)}%)`);
   console.log('======================================================================\n');
 
   if (process.env.RUN_LLM_EVALS === '1' || process.argv.includes('--llm')) {

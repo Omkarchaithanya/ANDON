@@ -8,7 +8,7 @@ import { verifyReviewSources } from '../services/review-integrity.service';
 import { evaluateCoverage, buildCoverageDetail } from '../services/scope-comparison.service';
 import { DeclaredScope } from '../models/entities';
 
-export async function handleConfirmRelationship(payload: any, _context: any) {
+export async function handleConfirmRelationship(payload: any, context: any) {
   validateConfirmationInput(payload);
   const user = await auth.getCurrentUser();
   const intent = await access.requireIntent(payload.changeIntentId, user.accountId);
@@ -23,7 +23,7 @@ export async function handleConfirmRelationship(payload: any, _context: any) {
   await access.requireEvidence(evidence, user.accountId);
   const scope = evidence.declared_scope as DeclaredScope;
   if (!scope?.conditions?.length) return { status: 'unknown', coverage_result: CoverageResult.UNKNOWN, reason: 'The baseline has no declared operating scope.' };
-  const sources = await verifyReviewSources(intent, evidence);
+  const sources = await verifyReviewSources(intent, evidence, context?.cloudId);
   const evaluation = evaluateCoverage({ attribute_name: intent.proposed_attribute!, proposed_value: intent.proposed_value! }, scope);
   if (evaluation.result === CoverageResult.UNKNOWN) return { status: 'unknown', coverage_result: evaluation.result, reason: evaluation.explanation };
 

@@ -11,6 +11,8 @@ import { ArcGauge, GaugeRing, Icon, IconName, IconTile, IndicatorTile, KpiTile, 
 import { AlertToast, DeviceAccordion, StageRail } from '../components/hf/Widgets';
 import { FloorItem, FloorMap } from '../components/hf/FloorMap';
 import { candidateTone, coverageTone, pad2, quotedShare, Tone, TONE_LABEL, worstTone } from '../lib/status';
+import { buildReviewerVerdictModel } from '../lib/reviewerViewModel';
+import { ReviewerVerdictCard } from '../components/ReviewerVerdictCard';
 
 const keyOf = (deployment?: string, zone?: string) => `${zone || 'Unassigned zone'}/${deployment || 'Unknown deployment'}`;
 const statusTone = (s: string): Tone => (s === 'Verified' ? 'ok' : s === 'Failed' ? 'crit' : 'unknown');
@@ -24,11 +26,17 @@ export const ChangeLens: React.FC<{ onSelectCandidate: (id: string) => void; onO
   const [selectedId, setSelectedId] = useState('');
   const [selectedKey, setSelectedKey] = useState('');
 
-  const candidate = candidates.find(item => item.id === selectedId) || candidates[0];
-  // Never attribute the latest run's evidence to a different selected candidate.
-  const trace = pipelineTrace && (!candidate || pipelineTrace.changeIntentId === candidate.id) ? pipelineTrace : null;
+  // Once a run exists, only its candidate may be shown. In particular, an
+  // UNKNOWN trace must not fall back to a prior successful candidate.
+  const candidate = pipelineTrace
+    ? pipelineTrace.status === 'COMPLETED' && pipelineTrace.changeIntentId
+      ? candidates.find(item => item.id === pipelineTrace.changeIntentId)
+      : undefined
+    : candidates.find(item => item.id === selectedId) || candidates[0];
+  const trace = pipelineTrace;
   const verdict = error ? 'UNAVAILABLE' : candidate?.status === 'STALE' ? 'STALE' : (trace?.coverageResult || candidate?.coverageResult)?.toUpperCase() || 'UNKNOWN';
   const verdictTone: Tone = error ? 'crit' : verdict === 'STALE' ? 'warn' : coverageTone(trace?.coverageResult || candidate?.coverageResult) || 'unknown';
+  const reviewerVerdict = buildReviewerVerdictModel({ candidate, trace, error });
   const deployment = candidate?.deploymentIdentifier || candidate?.deployment;
   const zone = candidate?.zoneName || candidate?.zone;
   const registryReady = !loading && !error && confluenceStatus === 'Verified';
@@ -152,6 +160,12 @@ export const ChangeLens: React.FC<{ onSelectCandidate: (id: string) => void; onO
 
       <div className="hf-col hf-col--right">
         <Panel icon="cpu" title={<>Assessment <b className="hf-accent">{deployment || '—'}</b></>} meta={<StatusPill tone={verdictTone}>{verdict}</StatusPill>} className="hf-panel--compact hf-assess">
+          <ReviewerVerdictCard
+            model={reviewerVerdict}
+            onInspect={() => candidate && onSelectCandidate(candidate.id)}
+            onRetry={() => void (error ? loadContext() : triggerDiscovery())}
+            busy={loading}
+          />
           <div className="hf-subpanel"><h3><span className="hf-plus">+</span>Work request</h3><p>{context?.plannedWorkSummary || 'Waiting for Jira context'}</p></div>
           <div className="hf-subpanel"><h3><span className="hf-plus">+</span>Condition change</h3>
             <div className="hf-fields">
@@ -161,7 +175,6 @@ export const ChangeLens: React.FC<{ onSelectCandidate: (id: string) => void; onO
             </div>
           </div>
           <div className="hf-subpanel"><p className="hf-muted">{error ? 'Restore the evidence connection to continue.' : trace?.reason || candidate?.pipelineReason || 'Run a change check to compare this request with its commissioning evidence.'}</p>
-            <button type="button" className="hf-btn hf-btn--primary hf-btn--full" disabled={!candidate || !!error || loading} onClick={() => candidate && onSelectCandidate(candidate.id)}>Inspect evidence &amp; review →</button>
             <small className="hf-note">Human review required. This is not robot safety clearance.</small>
           </div>
         </Panel>

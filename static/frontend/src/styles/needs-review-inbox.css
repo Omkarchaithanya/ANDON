@@ -1,0 +1,28 @@
+.needs-review-inbox {
+  margin: 14px 0;
+  padding: 0;
+  overflow: hidden;
+  background: linear-gradient(180deg, rgba(36, 52, 47, 0.78), rgba(20, 31, 28, 0.88));
+  border: 1px solid var(--hf-line, #30443b);
+  border-radius: var(--hf-radius, 8px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .2);
+}
+.needs-review-inbox__head { display: flex; justify-content: space-between; gap: 18px; padding: 14px 16px; border-bottom: 1px solid var(--hf-line, #30443b); }
+.needs-review-inbox__eyebrow { display: flex; align-items: center; gap: 6px; color: #8fa39b; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.needs-review-inbox h2 { margin: 4px 0; color: #eef5f1; font-size: 17px; }
+.needs-review-inbox__head p { margin: 0; color: #a9b8b1; font-size: 12px; line-height: 1.45; }
+.needs-review-inbox__actions { display: flex; align-items: flex-start; gap: 8px; white-space: nowrap; }
+.needs-review-inbox__project { padding: 5px 8px; border: 1px solid #3f6b3a; border-radius: 4px; color: #a6f08a; font-size: 11px; }
+.needs-review-inbox__list { display: flex; flex-direction: column; }
+.needs-review-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 13px 16px; border-bottom: 1px solid rgba(48, 68, 59, .72); }
+.needs-review-row:last-child { border-bottom: 0; }
+.needs-review-row__title { display: flex; align-items: center; gap: 9px; color: #eef5f1; font-size: 14px; font-weight: 700; }
+.needs-review-row__meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; color: #8fa39b; font-size: 11px; }
+.needs-review-row__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 7px; }
+.needs-review-inbox__empty, .needs-review-inbox__error, .needs-review-inbox__footnote { margin: 0; padding: 14px 16px; color: #a9b8b1; font-size: 12px; }
+.needs-review-inbox__error { color: #ffb59c; background: rgba(242, 104, 60, .1); }
+.needs-review-inbox__footnote { border-top: 1px solid rgba(48, 68, 59, .72); color: #8fa39b; }
+@media (max-width: 760px) {
+  .needs-review-inbox__head, .needs-review-row { align-items: flex-start; flex-direction: column; }
+  .needs-review-inbox__actions, .needs-review-row__actions { justify-content: flex-start; }
+}

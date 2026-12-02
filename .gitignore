@@ -15,5 +15,5 @@ artifacts/
 .env.*
 !.env.example
 coverage/
-
-
+__pycache__/
+*.pyc

@@ -7,6 +7,7 @@ import { getPageWithVersion } from '../services/confluence.service';
 import { requireAdministrator, requireSource, isAdministrator, requireIntent, requireDeployment } from '../services/access.service';
 import { verifyExactQuote } from '../utils/quote-verifier';
 import { defaultConditionRegistry } from '../domain/condition-registry';
+import { verifyRegistryMembership } from '../services/review-integrity.service';
 import { z } from 'zod';
 
 export async function handleGetAppConfig(_payload: any, _context: any) {
@@ -16,6 +17,7 @@ export async function handleGetAppConfig(_payload: any, _context: any) {
     user, isAdministrator: admin,
     siteRegistryPageId: await repository.getAppConfig('SITE_REGISTRY_PAGE_ID') || '',
     defaultFollowupProjectKey: await repository.getAppConfig('DEFAULT_FOLLOWUP_PROJECT_KEY') || '',
+    needsReviewIntakeProjectKey: await repository.getAppConfig('NEEDS_REVIEW_INTAKE_PROJECT_KEY') || '',
     environment: await repository.getAppConfig('ENVIRONMENT') || 'production',
     reviewerPolicy: admin ? await auth.getReviewerPolicy() : undefined,
   };
@@ -23,9 +25,9 @@ export async function handleGetAppConfig(_payload: any, _context: any) {
 
 export async function handleUpdateAppConfig(payload: any, _context: any) {
   const user = await requireAdministrator();
-  const { siteRegistryPageId, defaultFollowupProjectKey, reviewerPolicy, environment } = payload || {};
+  const { siteRegistryPageId, defaultFollowupProjectKey, needsReviewIntakeProjectKey, reviewerPolicy, environment } = payload || {};
   if (siteRegistryPageId) await requireSource(user.accountId, SourceType.CONFLUENCE_PAGE, siteRegistryPageId);
-  await configService.updateConfiguration({ siteRegistryPageId, defaultFollowupProjectKey, environment,
+  await configService.updateConfiguration({ siteRegistryPageId, defaultFollowupProjectKey, needsReviewIntakeProjectKey, environment,
     reviewerPolicyMode: reviewerPolicy?.mode, allowedReviewerAccountIds: reviewerPolicy?.allowed_account_ids });
   await repository.insertAuditLog({ action_type: ActionType.CONFIG_UPDATED, entity_type: 'app_config', entity_id: 'settings', actor_account_id: user.accountId });
   return { success: true };
@@ -68,7 +70,7 @@ const registrationSchema = z.object({
   commissioningSummary: z.string().trim().min(1).max(10000),
 }).strict();
 
-export async function handleRegisterDeployment(payload: any, _context: any) {
+export async function handleRegisterDeployment(payload: any, context: any) {
   const user = await requireAdministrator();
   const parsed = registrationSchema.safeParse(payload);
   if (!parsed.success) throw new ValidationError(parsed.error.issues.map(i => i.path.join('.') + ': ' + i.message).join('; '));
@@ -78,6 +80,7 @@ export async function handleRegisterDeployment(payload: any, _context: any) {
   if (!verifyExactQuote(registryPage.content, input.zoneName).verified) throw new ValidationError('Zone name must occur verbatim in the configured registry.');
   const page = await getPageWithVersion(input.confluenceCommissioningPageId);
   if (!page.version || !verifyExactQuote(page.content, input.commissioningSummary).verified) throw new ValidationError('Commissioning summary must quote the current source verbatim.');
+  await verifyRegistryMembership(config.siteRegistryPageId, input.confluenceCommissioningPageId, context?.cloudId);
   const names = new Set<string>();
   for (const condition of input.conditions) {
     const value = defaultConditionRegistry.resolveAllowedValue(condition.attribute_name, condition.attribute_value);

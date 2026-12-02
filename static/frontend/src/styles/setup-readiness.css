@@ -1,0 +1,106 @@
+.first-run-readiness {
+  background: #fff;
+  border: 1px solid #dce3ec;
+  border-radius: 12px;
+  padding: 24px;
+  margin-bottom: 24px;
+  box-shadow: 0 2px 8px #0f172a06;
+  color: #172b4d;
+}
+.first-run-readiness h2,
+.first-run-readiness h3,
+.first-run-readiness h4,
+.first-run-readiness p { margin-top: 0; }
+.readiness-heading,
+.readiness-panel-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+.readiness-heading { flex-wrap: wrap; }
+.readiness-eyebrow {
+  color: #4259b8;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  margin-bottom: 5px;
+}
+.readiness-heading h2 { font-size: 22px; margin-bottom: 8px; }
+.readiness-heading p,
+.readiness-panel-copy,
+.readiness-note,
+.readiness-detail { color: #526278; font-size: 13px; line-height: 1.55; }
+.readiness-status,
+.readiness-chip,
+.readiness-check-badge {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  padding: 5px 9px;
+  white-space: nowrap;
+}
+.readiness-status-ready,
+.readiness-chip-pass,
+.readiness-check-pass .readiness-check-badge { background: #dcfce7; color: #166534; }
+.readiness-status-blocked,
+.readiness-chip-attention,
+.readiness-check-attention .readiness-check-badge { background: #fff3cd; color: #854d0e; }
+.readiness-columns,
+.readiness-check-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.readiness-columns { margin-top: 20px; }
+.readiness-panel,
+.readiness-check { border: 1px solid #dce3ec; border-radius: 8px; padding: 16px; min-width: 0; }
+.readiness-panel-heading h3 { font-size: 15px; margin-bottom: 0; }
+.readiness-facts { display: grid; gap: 9px; margin: 16px 0 0; }
+.readiness-facts div { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px solid #edf1f5; padding-bottom: 8px; }
+.readiness-facts dt { color: #526278; font-size: 12px; }
+.readiness-facts dd { color: #172b4d; font-size: 12px; font-weight: 700; margin: 0; text-align: right; overflow-wrap: anywhere; }
+.readiness-panel-copy,
+.readiness-detail { margin-bottom: 0; }
+.readiness-blocker,
+.readiness-next-step { border-radius: 8px; font-size: 13px; line-height: 1.5; margin-top: 16px; padding: 12px 14px; }
+.readiness-blocker { background: #fff1f2; border: 1px solid #fecdd3; color: #9f1239; }
+.readiness-next-step { background: #eef4ff; border: 1px solid #c7d7fe; color: #233876; }
+.live-diagnostics { border-top: 1px solid #edf1f5; margin-top: 20px; padding-top: 20px; }
+.live-diagnostics h3 { font-size: 16px; margin-bottom: 6px; }
+.readiness-check-button { flex: 0 0 auto; }
+.readiness-check-grid { margin-top: 16px; }
+.readiness-check h4 { font-size: 14px; margin: 12px 0 8px; }
+.readiness-check p { color: #44546f; font-size: 12px; line-height: 1.65; margin-bottom: 0; overflow-wrap: anywhere; }
+.first-run-readiness button:focus-visible { outline: 3px solid #60a5fa; outline-offset: 2px; }
+@media (max-width: 700px) {
+  .first-run-readiness { padding: 16px; }
+  .readiness-columns,
+  .readiness-check-grid { grid-template-columns: 1fr; }
+  .readiness-heading h2 { font-size: 19px; }
+  .readiness-check-button { width: 100%; }
+  .readiness-facts div { align-items: flex-start; flex-direction: column; gap: 3px; }
+  .readiness-facts dd { text-align: left; }
+}
+
+/* Hyperfab's dark administration shell owns the surface, while these rules stay setup-scoped. */
+.hf-shell .first-run-readiness { background: var(--hf-tile); border-color: var(--hf-line); color: var(--hf-text); }
+.hf-shell .first-run-readiness .readiness-heading p,
+.hf-shell .first-run-readiness .readiness-panel-copy,
+.hf-shell .first-run-readiness .readiness-note,
+.hf-shell .first-run-readiness .readiness-detail,
+.hf-shell .first-run-readiness .readiness-facts dt { color: var(--hf-dim); }
+.hf-shell .first-run-readiness .readiness-panel,
+.hf-shell .first-run-readiness .readiness-check { border-color: var(--hf-line); }
+.hf-shell .first-run-readiness .readiness-facts div,
+.hf-shell .first-run-readiness .live-diagnostics { border-color: var(--hf-line); }
+.hf-shell .first-run-readiness .readiness-facts dd,
+.hf-shell .first-run-readiness .readiness-panel-heading h3 { color: var(--hf-text); }
+.hf-shell .first-run-readiness .readiness-next-step { background: rgba(58, 87, 207, .16); border-color: rgba(110, 140, 255, .4); color: #d5ddff; }
+.hf-shell .first-run-readiness .readiness-blocker { background: rgba(150, 40, 36, .3); border-color: rgba(255, 120, 100, .45); color: #ffd8cc; }
+.hf-shell .first-run-readiness .readiness-check p { color: var(--hf-dim); }
+.hf-shell .first-run-readiness .readiness-status-ready,
+.hf-shell .first-run-readiness .readiness-chip-pass,
+.hf-shell .first-run-readiness .readiness-check-pass .readiness-check-badge { background: rgba(110, 224, 74, .12); color: var(--hf-green); }
+.hf-shell .first-run-readiness .readiness-status-blocked,
+.hf-shell .first-run-readiness .readiness-chip-attention,
+.hf-shell .first-run-readiness .readiness-check-attention .readiness-check-badge { background: rgba(245, 184, 61, .12); color: var(--hf-amber); }

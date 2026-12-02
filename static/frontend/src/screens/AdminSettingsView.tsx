@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { invoke } from '@forge/bridge';
 import { IntegrationDiagnostics } from '../components/IntegrationDiagnostics';
+import type { SavedConfiguration } from '../lib/readiness';
 
 interface AdminSettingsViewProps {
   onBack: () => void;
@@ -9,6 +10,7 @@ interface AdminSettingsViewProps {
 export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) => {
   const [siteRegistryId, setSiteRegistryId] = useState('');
   const [projectKey, setProjectKey] = useState('');
+  const [intakeProjectKey, setIntakeProjectKey] = useState('');
   const [reviewerPolicyMode, setReviewerPolicyMode] = useState<'configured_list' | 'owner_only'>('configured_list');
   const [allowedReviewersText, setAllowedReviewersText] = useState('');
   const [saved, setSaved] = useState(false);
@@ -17,6 +19,24 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
   const [isLocalPreview, setIsLocalPreview] = useState(false);
   const [isAdministrator, setIsAdministrator] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [savedConfiguration, setSavedConfiguration] = useState<SavedConfiguration | null>(null);
+  const [savedIntakeProjectKey, setSavedIntakeProjectKey] = useState('');
+  const [configurationRevision, setConfigurationRevision] = useState(0);
+
+  const markConfigurationChanged = () => setConfigurationRevision((revision) => revision + 1);
+  const draftConfiguration: SavedConfiguration = {
+    siteRegistryPageId: siteRegistryId,
+    defaultFollowupProjectKey: projectKey,
+    reviewerPolicyMode,
+    allowedReviewerCount: allowedReviewersText.split(',').map((value) => value.trim()).filter(Boolean).length,
+  };
+  const draftDirty = Boolean(savedConfiguration && (
+    savedConfiguration.siteRegistryPageId !== draftConfiguration.siteRegistryPageId ||
+    savedConfiguration.defaultFollowupProjectKey !== draftConfiguration.defaultFollowupProjectKey ||
+    savedIntakeProjectKey !== intakeProjectKey.trim().toUpperCase() ||
+    savedConfiguration.reviewerPolicyMode !== draftConfiguration.reviewerPolicyMode ||
+    savedConfiguration.allowedReviewerCount !== draftConfiguration.allowedReviewerCount
+  ));
 
   useEffect(() => {
     async function loadCurrentConfig() {
@@ -26,12 +46,20 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
           setIsAdministrator(res.isAdministrator === true);
           if (res.siteRegistryPageId) setSiteRegistryId(res.siteRegistryPageId);
           if (res.defaultFollowupProjectKey) setProjectKey(res.defaultFollowupProjectKey);
+          if (typeof res.needsReviewIntakeProjectKey === 'string') setIntakeProjectKey(res.needsReviewIntakeProjectKey);
           if (res.reviewerPolicy?.mode) {
             setReviewerPolicyMode(res.reviewerPolicy.mode === 'owner_only' ? 'owner_only' : 'configured_list');
           }
           if (Array.isArray(res.reviewerPolicy?.allowed_account_ids)) {
             setAllowedReviewersText(res.reviewerPolicy.allowed_account_ids.join(', '));
           }
+          setSavedConfiguration({
+            siteRegistryPageId: res.siteRegistryPageId || '',
+            defaultFollowupProjectKey: res.defaultFollowupProjectKey || '',
+            reviewerPolicyMode: res.reviewerPolicy?.mode === 'owner_only' ? 'owner_only' : 'configured_list',
+            allowedReviewerCount: Array.isArray(res.reviewerPolicy?.allowed_account_ids) ? res.reviewerPolicy.allowed_account_ids.length : 0,
+          });
+          setSavedIntakeProjectKey(typeof res.needsReviewIntakeProjectKey === 'string' ? res.needsReviewIntakeProjectKey : '');
         }
       } catch (err: any) {
         const msg = err?.message || '';
@@ -62,12 +90,16 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
       await invoke('updateAppConfig', {
         siteRegistryPageId: siteRegistryId.trim(),
         defaultFollowupProjectKey: projectKey.trim().toUpperCase(),
+        needsReviewIntakeProjectKey: intakeProjectKey.trim().toUpperCase(),
         reviewerPolicy: {
           mode: reviewerPolicyMode,
           allowed_account_ids: allowedIds,
         },
       });
 
+      setSavedConfiguration(draftConfiguration);
+      setSavedIntakeProjectKey(intakeProjectKey.trim().toUpperCase());
+      markConfigurationChanged();
       setSaved(true);
       setTimeout(() => setSaved(false), 3500);
     } catch (err: any) {
@@ -81,7 +113,12 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
 
   return (
     <div className="admin-settings-view" aria-label="System Administration View" style={{ padding: '4px 0' }}>
-      <IntegrationDiagnostics disabled={loadingConfig || saving} />
+      <IntegrationDiagnostics
+        disabled={loadingConfig || saving}
+        savedConfiguration={savedConfiguration}
+        draftDirty={draftDirty}
+        configurationRevision={configurationRevision}
+      />
       {/* Top Navigation Row */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}>
         <button
@@ -186,7 +223,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
                 type="text"
                 className="form-input"
                 id="andon-siteRegistryId" value={siteRegistryId}
-                onChange={(e) => setSiteRegistryId(e.target.value)}
+                onChange={(e) => { setSiteRegistryId(e.target.value); markConfigurationChanged(); }}
                 placeholder="e.g. Confluence Page ID"
                 disabled={loadingConfig || saving}
                 style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #2f443c', borderRadius: '6px' }}
@@ -205,7 +242,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
                 type="text"
                 className="form-input"
                 id="andon-projectKey" value={projectKey}
-                onChange={(e) => setProjectKey(e.target.value)}
+                onChange={(e) => { setProjectKey(e.target.value); markConfigurationChanged(); }}
                 placeholder="e.g. ROBOT"
                 disabled={loadingConfig || saving}
                 style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #2f443c', borderRadius: '6px' }}
@@ -217,13 +254,32 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
             </div>
 
             <div className="form-group">
+              <label htmlFor="andon-intakeProjectKey" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#c9d6d0', marginBottom: '4px' }}>
+                Needs Review Intake Jira Project Key <span style={{ color: '#8fa39b', fontWeight: 400 }}>(optional)</span>
+              </label>
+              <input
+                type="text"
+                className="form-input"
+                id="andon-intakeProjectKey" value={intakeProjectKey}
+                onChange={(e) => { setIntakeProjectKey(e.target.value); markConfigurationChanged(); }}
+                placeholder="Leave empty to keep native intake off"
+                disabled={loadingConfig || saving}
+                pattern="[A-Za-z][A-Za-z0-9_]*"
+                style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #2f443c', borderRadius: '6px' }}
+              />
+              <span style={{ fontSize: '11px', color: '#8fa39b', marginTop: '4px', display: 'block' }}>
+                Only Jira create/update events from this project enter the bounded inbox. This is not the follow-up project.
+              </span>
+            </div>
+
+            <div className="form-group">
               <label htmlFor="andon-reviewerPolicyMode" style={{ display: 'block', fontSize: '12.5px', fontWeight: 600, color: '#c9d6d0', marginBottom: '4px' }}>
                 Reviewer Authorization Policy
               </label>
               <select
                 className="form-input"
                 id="andon-reviewerPolicyMode" value={reviewerPolicyMode}
-                onChange={(e) => setReviewerPolicyMode(e.target.value as 'configured_list' | 'owner_only')}
+                onChange={(e) => { setReviewerPolicyMode(e.target.value as 'configured_list' | 'owner_only'); markConfigurationChanged(); }}
                 disabled={loadingConfig || saving}
                 style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #2f443c', borderRadius: '6px', background: '#15221e' }}
               >
@@ -244,7 +300,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
                   type="text"
                   className="form-input"
                   id="andon-allowedReviewersText" value={allowedReviewersText}
-                  onChange={(e) => setAllowedReviewersText(e.target.value)}
+                  onChange={(e) => { setAllowedReviewersText(e.target.value); markConfigurationChanged(); }}
                   placeholder="e.g. 557058:..., 712020:..."
                   disabled={loadingConfig || saving}
                   style={{ width: '100%', padding: '8px 12px', fontSize: '13px', border: '1px solid #2f443c', borderRadius: '6px' }}
@@ -278,7 +334,7 @@ export const AdminSettingsView: React.FC<AdminSettingsViewProps> = ({ onBack }) 
         </div>
 
         {/* Card 2: Deployment & Baseline Registration Form */}
-        {!loadingConfig && <RegisterDeploymentCard onRegistered={() => setSaved(true)} />}
+        {!loadingConfig && <RegisterDeploymentCard onRegistered={() => { setSaved(true); markConfigurationChanged(); }} />}
       </div>
     </div>
   );

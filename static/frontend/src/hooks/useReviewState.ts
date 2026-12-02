@@ -1,6 +1,7 @@
 import { useState, useCallback } from 'react';
 import { invokeWithTimeout } from './useResolver';
 import { EvidenceRedline, ReviewPackage } from '../types';
+import { mapReviewPackageResponse } from '../lib/reviewPackageViewModel';
 
 export function useReviewState() {
   const [redlineData, setRedlineData] = useState<EvidenceRedline | null>(null);
@@ -35,18 +36,22 @@ export function useReviewState() {
             sourceReference: res.evidence?.confluence_page_id
               ? `Confluence Page (${res.evidence.confluence_page_id})`
               : 'Unknown Record',
+            effectiveDate: res.changeIntent.effective_date || null,
             confidence: 0,
             discoveredAt: res.changeIntent.created_at || '',
           },
           proposedSource: {
             text: res.changeIntent.source_quoted_text || 'No verbatim quote recorded',
             sourceRef: res.changeIntent.jira_issue_key || 'Unknown Issue',
+            sourceId: res.changeIntent.jira_issue_key || null,
             version: res.changeIntent.content_fingerprint || null,
             lastChecked: res.checkedAt || null,
             isStale: res.isStale !== false,
           },
           commissionedSource: {
             text: res.evidence?.source_quoted_text || 'No baseline quote available',
+            evidenceId: res.evidence?.id || undefined,
+            sourceId: res.evidence?.confluence_page_id || null,
             sourceRef: res.evidence?.confluence_page_id
               ? `Confluence Page ${res.evidence.confluence_page_id}`
               : 'Unknown Commissioning Document',
@@ -58,7 +63,10 @@ export function useReviewState() {
             path: res.graphContext?.path || [],
             ownerName: res.graphContext?.ownerAccountId || 'Unknown Owner',
             ownerEmail: res.graphContext?.ownerAccountId || '',
+            verifiedRootToBaseline: res.graphContext?.verifiedRootToBaseline === true,
+            registryLabel: res.graphContext?.registryLabel,
           },
+          recordedDueDate: res.recordedDueDate || null,
         });
       } else {
         setRedlineData(null);
@@ -128,53 +136,7 @@ export function useReviewState() {
     try {
       const res: any = await invokeWithTimeout('getReviewPackage', { reviewDecisionId });
       if (res && res.reviewDecision) {
-        const coverageDetail = res.coverageDetail || {};
-        const unmatched = coverageDetail.unmatched_conditions || [];
-        const matched = coverageDetail.matched_conditions || [];
-
-        const details = [
-          ...unmatched.map((u: any) => ({
-            conditionName: u.attribute || 'Unknown',
-            isCovered: false,
-            expectedValue: u.expected || 'Unknown',
-            actualValue: u.actual || 'Unknown',
-          })),
-          ...matched.map((m: any) => ({
-            conditionName: m.attribute || 'Condition',
-            isCovered: true,
-            expectedValue: m.value || 'Covered value',
-            actualValue: m.value || 'Covered value',
-          })),
-        ];
-
-        setPackageData({
-          id: res.reviewDecision.id || reviewDecisionId,
-          status: res.reviewDecision.review_status,
-          coverageStatus: (res.reviewDecision.coverage_result?.toUpperCase() || 'UNKNOWN') as any,
-          gapExplanation:
-            coverageDetail.explanation ||
-            'The outcome is unavailable. Refresh the review before proceeding.',
-          evidenceSourceRef: res.evidence?.confluence_page_id
-            ? `Confluence Page ${res.evidence.confluence_page_id}`
-            : 'Unknown Baseline Document',
-          coverageDetails: details,
-          reviewer: {
-            name: res.responsibleReviewer?.displayName || 'Unknown Reviewer',
-            role: 'Configured deployment reviewer',
-            deployment: res.responsibleReviewer?.deploymentIdentifier || 'Unknown',
-            zone: res.responsibleReviewer?.zoneName || 'Unknown',
-          },
-          procedures: (res.applicableProcedures || []).map((p: any) =>
-            typeof p === 'string' ? p : `${p.name}: ${p.description}`
-          ),
-          followUp: {
-            projectKey: res.proposedFollowup?.targetProjectKey || '',
-            summary: res.proposedFollowup?.summary || '',
-            description: res.proposedFollowup?.description || '',
-          },
-          changeIntentId: res.changeIntent?.id || '',
-          createdIssueKey: res.reviewDecision.followup_jira_issue_key || undefined,
-        });
+        setPackageData(mapReviewPackageResponse(res, reviewDecisionId));
       } else {
         setPackageData(null);
         setError('No review package data returned.');
@@ -213,6 +175,20 @@ export function useReviewState() {
       []
   );
 
+  const checkFollowupOutcome = useCallback(async (reviewDecisionId: string) => {
+    if (!reviewDecisionId) throw new Error('No Review Decision ID provided.');
+    setLoading(true);
+    setError(null);
+    try {
+      return await invokeWithTimeout('checkFollowupOutcome', { reviewDecisionId });
+    } catch (err: any) {
+      setError(err?.message || 'Failed to check the follow-up outcome.');
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
   return {
     redlineData,
     packageData,
@@ -223,5 +199,6 @@ export function useReviewState() {
     dismissCandidate,
     loadReviewPackage,
     approveFollowup,
+    checkFollowupOutcome,
   };
 }

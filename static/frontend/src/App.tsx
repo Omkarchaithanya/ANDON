@@ -5,8 +5,9 @@
  * inside the Atlassian Forge Jira Issue Panel.
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { view } from '@forge/bridge';
+import type { History } from 'history';
 import { Screen } from './types';
 import { Sidebar } from './components/Sidebar';
 import { PageHeader } from './components/PageHeader';
@@ -28,6 +29,8 @@ export function App() {
   const [currentScreen, setCurrentScreen] = useState<Screen>(Screen.CHANGE_LENS);
   const [selectedCandidateId, setSelectedCandidateId] = useState<string>('');
   const [selectedReviewDecisionId, setSelectedReviewDecisionId] = useState<string>('');
+  const [reviewPackageRefreshToken, setReviewPackageRefreshToken] = useState(0);
+  const [hostHistory, setHostHistory] = useState<History | null>(null);
   // null = Forge context not resolved yet. Rendering the issue workflow before this resolves made
   // project/global pages call issue-scoped resolvers without an issue (ValidationError in prod logs).
   const [isGlobalPage, setIsGlobalPage] = useState<boolean | null>(null);
@@ -55,6 +58,40 @@ export function App() {
     }
   }, []);
 
+  useEffect(() => {
+    if (isGlobalPage !== true || typeof view?.createHistory !== 'function') return undefined;
+    let disposed = false;
+    let removeListener: () => void = () => undefined;
+    const restoreFromLocator = (location: { search?: string; pathname?: string }) => {
+      const id = new URLSearchParams(location.search || '').get('reviewDecisionId');
+      if (id && /^[A-Za-z0-9_-]{1,128}$/.test(id)) {
+        setSelectedReviewDecisionId(id);
+        setCurrentScreen(Screen.REVIEW_PACKAGE);
+      } else if (location.pathname === '/history') {
+        setCurrentScreen(Screen.DECISION_HISTORY);
+      }
+    };
+    view.createHistory().then((history) => {
+      if (disposed) return;
+      setHostHistory(history);
+      restoreFromLocator(history.location);
+      removeListener = history.listen((location) => restoreFromLocator(location));
+    }).catch(() => undefined);
+    return () => { disposed = true; removeListener(); };
+  }, [isGlobalPage]);
+
+  const openReviewPackage = useCallback((reviewDecisionId: string) => {
+    setSelectedReviewDecisionId(reviewDecisionId);
+    setCurrentScreen(Screen.REVIEW_PACKAGE);
+    hostHistory?.push({ pathname: '/review-package', search: `?reviewDecisionId=${encodeURIComponent(reviewDecisionId)}` });
+  }, [hostHistory]);
+
+  const openHistory = useCallback(() => {
+    setSelectedReviewDecisionId('');
+    setCurrentScreen(Screen.DECISION_HISTORY);
+    hostHistory?.push({ pathname: '/history', search: '' });
+  }, [hostHistory]);
+
   if (isGlobalPage === null) {
     return (
       <div className="andon-dashboard-shell hf-shell hf-shell--loading" aria-busy="true">
@@ -71,7 +108,8 @@ export function App() {
             <PageHeader global currentScreen={currentScreen} onSelectScreen={setCurrentScreen} />
             <main className="andon-content-body" role="main">
               {currentScreen === Screen.ADMINISTRATION ? <AdminSettingsView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} />
-                : currentScreen === Screen.DECISION_HISTORY ? <DecisionHistoryView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} />
+                : currentScreen === Screen.DECISION_HISTORY ? <DecisionHistoryView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} refreshToken={reviewPackageRefreshToken} onOpenReviewPackage={openReviewPackage} />
+                : currentScreen === Screen.REVIEW_PACKAGE ? <ReviewPackage key={`${selectedReviewDecisionId}:${reviewPackageRefreshToken}`} reviewDecisionId={selectedReviewDecisionId} onBack={openHistory} onMutationComplete={() => setReviewPackageRefreshToken(token => token + 1)} />
                 : <FacilityGlobalView />}
             </main>
             <StatusFooter />
@@ -112,13 +150,15 @@ export function App() {
 
             {currentScreen === Screen.REVIEW_PACKAGE && (
               <ReviewPackage
+                key={`${selectedReviewDecisionId}:${reviewPackageRefreshToken}`}
                 reviewDecisionId={selectedReviewDecisionId}
                 onBack={() => setCurrentScreen(Screen.CHANGE_LENS)}
+                onMutationComplete={() => setReviewPackageRefreshToken(token => token + 1)}
               />
             )}
 
             {currentScreen === Screen.DECISION_HISTORY && (
-              <DecisionHistoryView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} />
+              <DecisionHistoryView onBack={() => setCurrentScreen(Screen.CHANGE_LENS)} refreshToken={reviewPackageRefreshToken} onOpenReviewPackage={openReviewPackage} />
             )}
 
             {currentScreen === Screen.SITE_REGISTRY && (

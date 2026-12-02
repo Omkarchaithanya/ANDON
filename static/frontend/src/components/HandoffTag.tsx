@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { SourceLink } from './SourceLink';
 
 export type ActionState = 'IDLE' | 'PENDING' | 'CONFIRMED' | 'OUTCOME_UNCERTAIN';
 
@@ -85,9 +86,7 @@ export const HandoffTag: React.FC<HandoffTagProps> = ({
               <strong className="confirmed-heading">Task Dispatched to Jira</strong>
               <p className="confirmed-desc">
                 Created accountable engineering task{' '}
-                <a href={`/browse/${createdIssueKey}`} target="_blank" rel="noreferrer" className="issue-link">
-                  {createdIssueKey}
-                </a>{' '}
+                <SourceLink kind="jira" id={createdIssueKey} label={createdIssueKey} />{' '}
                 with version-bound pointers to Confluence baseline and facilities intake ticket.
               </p>
             </div>

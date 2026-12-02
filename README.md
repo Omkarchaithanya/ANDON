@@ -4,15 +4,16 @@
 
 **Evidence-grounded change review for robotized workplaces, built on Atlassian Forge.**
 
-ANDON catches the facilities change that nobody told the robot team about. It reads a Jira work request, finds the robot deployment it could affect, compares the proposed change against that robot's commissioning baseline in Confluence, and gives a human reviewer a verbatim, source-linked evidence package.
+ANDON catches the facilities change that nobody told the robot team about. It reads a Jira work request, finds the robot deployment it could affect, compares the proposed change against that robot's commissioning baseline in Confluence, and gives a human reviewer a source-linked package with the exact quotes.
 
 [![Atlassian Forge](https://img.shields.io/badge/Atlassian-Forge-0052CC?logo=atlassian&logoColor=white)](https://developer.atlassian.com/platform/forge/)
 [![Runtime](https://img.shields.io/badge/runtime-Node.js%2024-339933?logo=node.js&logoColor=white)](manifest.yml)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=black)](static/frontend/package.json)
-[![Tests](https://img.shields.io/badge/tests-194%20passing-brightgreen)](test)
-[![Codegeist 2026](https://img.shields.io/badge/Codegeist-2026-6554C0)](https://codegeist.devpost.com/)
+[![Tests](https://img.shields.io/badge/tests-reproducible%20locally-496a9c)](test)
+[![Codegeist 2026](https://img.shields.io/badge/Codegeist-2026-6554C0)](https://codegeist2026.devpost.com/)
 
+[First-run assessment](docs/JUDGE-QUICKSTART.md) ·
 [Features](#features) ·
 [How it works](#how-it-works) ·
 [Quick start](#quick-start) ·
@@ -51,25 +52,30 @@ ANDON catches the facilities change that nobody told the robot team about. It re
 
 ## Why ANDON?
 
-Mobile robots and robot cells are commissioned under specific environmental assumptions: floor finish, lighting, aisle width, signage and so on. Those assumptions usually live in a Confluence commissioning document. Meanwhile, facilities teams raise everyday Jira requests such as *"Apply high-gloss clear finish to Aisle 7 next Saturday"* without knowing that a robot was validated on a matte floor.
+Mobile robots and robot cells are commissioned under specific environmental assumptions. ANDON currently checks documented **surface finish** and **lighting configuration**. Those assumptions can live in a Confluence commissioning document while facilities teams raise everyday Jira requests such as *"Apply high-gloss clear finish to Aisle 7 next Saturday"* without knowing which commissioning record matters.
 
-That is a **shadow change**: a change that quietly falls outside a robot's validated baseline. ANDON surfaces it before the work happens. It does this with evidence a reviewer can check, not with an opaque score.
+That is a **shadow change**: a routine request may introduce a condition not established by the documented baseline. ANDON assembles the source evidence for engineering review. A gap is not a prediction of robot failure, and the app does not authorize physical work.
 
 ## Features
 
+- **Opt-in incoming-work inbox.** Native Jira events surface metadata-only work from a separately configured facilities project, even before a candidate exists. Each row is permission-checked. Assessment still starts in the reviewing user's issue panel, not unattended.
 - **Change extraction from real Jira requests.** It reads the issue through the Jira API and uses Forge LLM (Claude) to extract the proposed physical condition change. Every extracted value must be backed by a verbatim quote from the request.
 - **Deployment discovery.** It resolves the affected zone and robot deployment through a Confluence site registry and Atlassian Teamwork Graph links.
 - **Deterministic coverage check.** The proposed value is compared against the versioned commissioning baseline using set membership, not model judgment. The result is `COVERED`, `GAP` or `UNKNOWN`.
-- **Evidence redline.** The request quote and the authoritative baseline clause are shown side by side, with page IDs and revisions, so a reviewer can verify the result in seconds.
+- **Evidence redline.** The request quote and the authoritative baseline clause are shown side by side with their page IDs and revisions. Local registry associations are distinct from live Graph relationship evidence.
+- **Read-only what-if comparison.** In the evidence redline, test a different requested value against the same version of the baseline without changing the ticket, candidate or review. See the [walkthrough](docs/WHAT-IF.md).
 - **Human-in-the-loop review.** Only an authorized reviewer can confirm or dismiss a candidate. Decisions are recorded with a fingerprint of the evidence they were based on.
-- **One-click follow-up.** A confirmed gap can create exactly one Jira follow-up task, using idempotency keys and reconciliation on retry.
+- **Durable review and handoff.** History reopens the authorized review package. Source and created-task controls use Forge's host router. Pending or uncertain outcomes disable another create and offer a bounded reconciliation check.
+- **Current registry authority.** Registration requires a live direct registry-to-baseline link. Confirmation, reopening and new dispatch recheck the registry revision and membership as well as Jira and baseline sources; incomplete legacy snapshots cannot authorize a new write.
 - **Staleness detection.** Confluence page updates and an hourly maintenance job flag decisions whose baseline has changed since review.
 - **Robotics operations dashboard.** A dark, Hyperfab-inspired UI with a facility floor map, device registry, evidence-quality ring, review history and admin diagnostics. It is available in the issue panel, issue glance, project page and global page.
 - **Fail-closed by design.** Missing sources, restricted pages or ambiguous relationships produce `UNKNOWN`, never a made-up answer.
 
+The opt-in setting, metadata bounds, upgrade behavior and workflow limits are described in [Review lifecycle and source authority](docs/REVIEW-LIFECYCLE.md).
+
 ## Screenshots
 
-All screenshots are from a live Jira Cloud site running the deployed app against real Jira and Confluence content.
+These four screenshots come from the earlier development-site Jira recording, using fictional facility data in Jira and Confluence. They are not a new production installation test.
 
 | Issue panel: run a change check | Coverage gap detected |
 |:---:|:---:|
@@ -91,7 +97,7 @@ Every check runs through a visible five-stage pipeline:
 | **04 Compare** | Check whether the proposed value is in the baseline's commissioned set | `scope-comparison.service` |
 | **05 Package** | Persist the candidate and build the reviewer's evidence package | Forge SQL |
 
-**Worked example (live result):**
+**Worked example (28 Nov development-site test, fictional facility data):**
 
 > **Jira CLSD-6:** "Apply high-gloss clear finish to Aisle 7 next Saturday morning"
 > **Baseline (Confluence page 6520833, rev 1):** "...the commissioning baseline assumes a matte epoxy floor finish in Aisle 7."
@@ -113,7 +119,7 @@ Every check runs through a visible five-stage pipeline:
 
 ### Prerequisites
 
-- **Node.js 24** (the Forge runtime is `nodejs24.x`)
+- **Node.js 24.22.1 or later in 24.x** (matches the manifest runtime; see [Forge CLI prerequisites](https://developer.atlassian.com/platform/forge/getting-started/))
 - **Forge CLI**: `npm install -g @forge/cli`
 - An **Atlassian Cloud site** with **Jira** and **Confluence** (a free [developer site](https://go.atlassian.com/cloud-dev) works)
 
@@ -136,7 +142,8 @@ npm run ci
 
 ```bash
 forge login                      # stores your Atlassian API token in the Forge credential vault
-forge register                   # first time only: creates your own app ID
+# For a separate fork only: forge register creates a new app ID.
+# The current app owner should retain the existing manifest app ID.
 forge deploy -e development
 forge install -e development     # choose Jira, then your site; also install for Confluence
 ```
@@ -159,10 +166,10 @@ forge tunnel
 1. **Prepare Confluence.** Create a *site registry* page that lists each zone and links to its *commissioning baseline* page. The baseline must state its conditions in plain sentences, for example "assumes a matte epoxy floor finish in Aisle 7". Both pages must be readable by the reviewing user and reachable through Teamwork Graph.
 2. **Configure ANDON.** Open **ANDON → Settings** as a Jira admin. Set the registry page ID, the follow-up project key and the reviewer policy.
 3. **Register a deployment.** Add the robot's identifier, owner, and verbatim baseline quotes with their supported condition values.
-4. **Run diagnostics.** **Settings → Check live integrations** checks the SQL schema, registry source, Teamwork Graph and LLM model catalog.
+4. **Run diagnostics.** **Settings → Check live integrations** reports six individual first-run findings: saved configuration, SQL schema, registry source, Teamwork Graph, LLM model catalog, and source-verified registration. The registration finding requires the specific registered baseline page to be present in accessible Graph links; a green diagnostic run is not proof of an external production install.
 5. **Check a request.** Open any facilities request in Jira, open the **ANDON Shadow Radar** panel and click **Run change check**.
 6. **Review.** Open **Inspect evidence & review**, verify both quotes, then **Confirm** or **Dismiss**.
-7. **Follow up.** For a confirmed gap, **Dispatch follow-up** creates one Jira task for the robot owner.
+7. **Follow up.** For a confirmed gap, **Dispatch follow-up** creates one reference-only task in the configured engineering project. It does not automatically assign the deployment owner or export protected quotes.
 
 The **History**, **Registry** and **Facility overview** (global page) screens track decisions, gaps and follow-ups across the site.
 
@@ -232,17 +239,21 @@ ANDON/
 
 ## Testing
 
+The [matched review regression](docs/MATCHED-REVIEW.md) replays the recorded Aisle 7 inputs, a covered control and a missing-registry-link control through the production pipeline. The absent link prevents a candidate even though the two finish values still differ.
+
+
 ```bash
-npm run ci                  # everything below, in order
+npm run ci                  # local checks; platform lint is separate
 npm run typecheck           # TypeScript (no emit)
-npm test                    # Jest: 29 suites, 194 tests
+npm test                    # Jest unit and integration tests
 npm run build               # frontend production build
 npm run eval:run            # deterministic evaluation fixtures
 npm run verify:mechanisms   # invariant checks
-npm run verify:platform     # forge lint
+npm run judge:replay        # three local cases using the real confirmation comparator
+npm run verify:platform     # separate: forge lint, requires Forge login
 ```
 
-`npm run ci` also runs `scripts/no-fakes.js`, which blocks hard-coded success responses and fake data on product routes, and `scripts/secret-scan.js`, which blocks committed credentials.
+`npm run ci` also runs `scripts/no-fakes.js`, which blocks hard-coded success responses and fake data on product routes, and `scripts/secret-scan.js`, which checks the project for credential patterns.
 
 Automated tests mock external services, so they do not measure live LLM accuracy or prove a Jira/Confluence round trip. Before a demo recording or a production promotion, follow the live checklist in [`docs/VERIFY.md`](docs/VERIFY.md) and [`docs/JUDGE-GUIDE.md`](docs/JUDGE-GUIDE.md).
 
@@ -256,6 +267,8 @@ ANDON is a **review aid**, not a safety system. It does **not**:
 
 Condition values are reviewed domain configuration, not sensor measurements. A restricted or empty graph is never read as proof that no relationship exists.
 
+Only `surface_finish` and `lighting_configuration` are currently supported. Multiple active deployments in one zone remain an ambiguous, fail-closed case rather than a silent choice. The event inbox is proactive work surfacing, not automatic semantic risk detection.
+
 ## Documentation
 
 | Document | Description |
@@ -265,7 +278,7 @@ Condition values are reviewed domain configuration, not sensor measurements. A r
 | [DESIGN.md](docs/DESIGN.md) / [DASHBOARD_DESIGN.md](docs/DASHBOARD_DESIGN.md) | Product and dashboard UI design |
 | [THREAT_MODEL.md](docs/THREAT_MODEL.md) / [PRIVACY.md](docs/PRIVACY.md) / [SCOPES.md](docs/SCOPES.md) | Security, privacy and permission scopes |
 | [RUNBOOK.md](docs/RUNBOOK.md) / [SUPPORT.md](docs/SUPPORT.md) | Operations and support |
-| [JUDGE-GUIDE.md](docs/JUDGE-GUIDE.md) / [VERIFY.md](docs/VERIFY.md) | Demo walkthrough and live verification |
+| [JUDGE-GUIDE.md](docs/JUDGE-GUIDE.md) / [VERIFY.md](docs/VERIFY.md) | Completed product assessment and operator verification |
 | [REMEDIATION_2026-11-22.md](docs/REMEDIATION_2026-11-22.md) | Implemented fixes and remaining release gates |
 | [adrs/](docs/adrs) | Architecture decision records |
 

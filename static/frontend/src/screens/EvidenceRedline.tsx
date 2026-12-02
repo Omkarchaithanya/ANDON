@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { useReviewState } from '../hooks/useReviewState';
 import { StaleRibbon } from '../components/StaleRibbon';
+import { WhatIfComparison } from '../components/WhatIfComparison';
+import { SourceLink } from '../components/SourceLink';
 
 interface EvidenceRedlineProps {
   changeIntentId: string;
@@ -141,6 +143,19 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
   const candidate = redlineData.changeIntent;
   const proposed = redlineData.proposedSource;
   const baseline = redlineData.commissionedSource;
+  const normalise = (value: string) => value.trim().toLowerCase();
+  const hasRecordedDelta = Boolean(candidate.currentValue && candidate.proposedValue) &&
+    !['unknown', 'not recorded', 'not extracted'].includes(normalise(candidate.currentValue)) &&
+    !['unknown', 'not recorded', 'not extracted'].includes(normalise(candidate.proposedValue)) &&
+    normalise(candidate.currentValue) !== normalise(candidate.proposedValue);
+  const proposedReadLabel = proposed.isStale ? 'Source needs refresh' : 'Source returned';
+  const baselineReadLabel = baseline.isStale ? 'Baseline needs refresh' : 'Baseline returned';
+  const verifiedMembership = redlineData.graphContext?.verifiedRootToBaseline === true;
+  const localRegistryLabel = redlineData.graphContext?.path?.length ? 'Local registry context' : 'No local context';
+  const baselineMembershipLabel = verifiedMembership ? 'Verified root → baseline membership' : 'Membership not verified';
+  const ownerLabel = redlineData.graphContext?.ownerName && redlineData.graphContext.ownerName !== 'Unknown Owner'
+    ? 'Owner ID returned'
+    : 'Owner not recorded';
 
   return (
     <div className="evidence-redline-view" aria-label="Evidence Redline Screen">
@@ -176,19 +191,20 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
 
       {/* Dual Side-by-Side Comparison Cards with Center Divergence */}
       <div className="redline-comparison-grid">
-        {/* Left Card: Live Jira Work Order */}
+        {/* Left Card: Jira Work Order */}
         <div className="andon-card redline-source-card source-jira">
           <div className="source-card-header">
             <div className="source-badge-wrap">
-              <span className="source-type-pill pill-jira">SOURCE 1: LIVE JIRA WORK REQUEST</span>
+              <span className="source-type-pill pill-jira">SOURCE 1: JIRA WORK REQUEST</span>
               <span className="source-ref-badge">{proposed.sourceRef}</span>
+              <SourceLink kind="jira" id={proposed.sourceId} label={`Open ${proposed.sourceRef}`} />
             </div>
-            <span className="source-status-live">✓ Live Read</span>
+            <span className="source-status-live">{proposedReadLabel}</span>
           </div>
 
           <div className="source-card-meta">
             <span>Target Zone: <strong>{candidate.zone || 'Unknown'}</strong></span>
-            <span>Execution schedule: <strong>Verify in source ticket</strong></span>
+            <span>Recorded due date: <strong>{redlineData.recordedDueDate || 'No date recorded'}</strong></span>
           </div>
 
           <div className="source-quote-container">
@@ -207,16 +223,16 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
           </div>
 
           <div className="source-card-footer">
-            <span>PERMISSIONS: ✓ READ:JIRA-WORK VERIFIED</span>
-            <span>PROVENANCE: JIRA API REST v3</span>
+            <span>READ RESULT: Jira content returned</span>
+            <span>SOURCE: Jira resolver response</span>
           </div>
         </div>
 
         {/* Center Divergence Badge Column */}
         <div className="redline-center-divergence-col">
           <div className="divergence-indicator-card">
-            <span className="divergence-glyph">≠</span>
-            <span className="divergence-label">DIVERGENCE</span>
+            <span className="divergence-glyph">{hasRecordedDelta ? '≠' : '?'}</span>
+            <span className="divergence-label">{hasRecordedDelta ? 'VALUE DIFFERENCE' : 'COMPARISON UNAVAILABLE'}</span>
             <div className="divergence-diff">
               <span className="diff-val diff-old">{candidate.currentValue}</span>
               <span className="diff-arrow">➔</span>
@@ -231,8 +247,9 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
             <div className="source-badge-wrap">
               <span className="source-type-pill pill-confluence">SOURCE 2: CONFLUENCE BASELINE</span>
               <span className="source-ref-badge">{baseline.sourceRef} rev {baseline.version}</span>
+              <SourceLink kind="confluence" id={baseline.sourceId} label={`Open ${baseline.sourceRef}`} />
             </div>
-            <span className="source-status-live">✓ Verified Record</span>
+            <span className="source-status-live">{baselineReadLabel}</span>
           </div>
 
           <div className="source-card-meta">
@@ -241,7 +258,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
           </div>
 
           <div className="source-quote-container">
-            <span className="quote-label">AUTHORITATIVE BASELINE CLAUSE:</span>
+            <span className="quote-label">REGISTERED BASELINE CLAUSE:</span>
             <blockquote className="source-quote-text">
               “{baseline.text}”
             </blockquote>
@@ -256,8 +273,8 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
           </div>
 
           <div className="source-card-footer">
-            <span>PERMISSIONS: ✓ READ:CONFLUENCE-CONTENT VERIFIED</span>
-            <span>PROVENANCE: CONFLUENCE REST v2</span>
+            <span>READ RESULT: Baseline content returned</span>
+            <span>SOURCE: Confluence resolver response</span>
           </div>
         </div>
       </div>
@@ -270,9 +287,9 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
               <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
             </svg>
-            <h3 className="card-heading">Teamwork Graph Traversal Thread</h3>
+            <h3 className="card-heading">Registry Context &amp; Provenance</h3>
           </div>
-          <span className="semantics-badge">SEMANTICS: RECORDED CONTEXT ONLY (NOT CAUSAL SUPPORT)</span>
+          <span className="semantics-badge">{verifiedMembership ? 'VERIFIED ROOT → BASELINE MEMBERSHIP' : 'RECORDED REGISTRY CONTEXT · GRAPH EDGES NOT VERIFIED'}</span>
         </div>
 
         <div className="traversal-chain-row">
@@ -282,7 +299,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               <span className="step-type">SITE REGISTRY</span>
               <strong className="step-title">Site Registry Anchor</strong>
             </div>
-            <span className="step-perm-tag">✓ ACCESSIBLE</span>
+            <span className="step-perm-tag">{localRegistryLabel}</span>
           </div>
 
           <span className="chain-step-arrow">➔</span>
@@ -293,7 +310,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               <span className="step-type">FACILITY ZONE</span>
               <strong className="step-title">Zone: {candidate.zone || 'Unknown'}</strong>
             </div>
-            <span className="step-perm-tag">✓ ACCESSIBLE</span>
+            <span className="step-perm-tag">{localRegistryLabel}</span>
           </div>
 
           <span className="chain-step-arrow">➔</span>
@@ -304,7 +321,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               <span className="step-type">ROBOT DEPLOYMENT</span>
               <strong className="step-title">Deployment: {candidate.deployment || 'Unknown'}</strong>
             </div>
-            <span className="step-perm-tag">✓ ACCESSIBLE</span>
+            <span className="step-perm-tag">{localRegistryLabel}</span>
           </div>
 
           <span className="chain-step-arrow">➔</span>
@@ -315,7 +332,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
               <span className="step-type">COMMISSIONING ODD</span>
               <strong className="step-title">{baseline.sourceRef}</strong>
             </div>
-            <span className="step-perm-tag">✓ ACCESSIBLE</span>
+            <span className="step-perm-tag">{baselineMembershipLabel}</span>
           </div>
 
           <span className="chain-step-arrow">➔</span>
@@ -324,9 +341,9 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
             <span className="step-icon">👤</span>
             <div className="step-info">
               <span className="step-type">DOCUMENT OWNER</span>
-              <strong className="step-title">{redlineData.graphContext?.ownerName || 'Qualified Reviewer'}</strong>
+              <strong className="step-title">{redlineData.graphContext?.ownerName || 'Owner not recorded'}</strong>
             </div>
-            <span className="step-perm-tag">REGISTERED REVIEWER</span>
+            <span className="step-perm-tag">{ownerLabel}</span>
           </div>
         </div>
       </div>
@@ -339,7 +356,7 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
             <span>HUMAN RELATIONSHIP CONFIRMATION</span>
           </div>
           <div className="stamp-authority-info">
-            AUTHORITY: QUALIFIED REVIEWER ONLY
+            ACTION: HUMAN CONFIRMATION (SEPARATE WRITE ACTION)
           </div>
         </div>
 
@@ -390,6 +407,18 @@ export const EvidenceRedline: React.FC<EvidenceRedlineProps> = ({
           </div>
         </div>
       </div>
+
+      <WhatIfComparison
+        key={`${candidate.id}:${baseline.evidenceId || ''}:${baseline.version ?? ''}`}
+        candidateId={candidate.id}
+        deploymentId={candidate.deploymentId}
+        attribute={candidate.changedAttribute}
+        baselineValue={candidate.currentValue}
+        requestedValue={candidate.proposedValue}
+        expectedEvidenceId={baseline.evidenceId}
+        expectedPageRevision={baseline.version}
+        isStale={proposed.isStale || baseline.isStale}
+      />
 
       {/* Dismissal Dialog Modal */}
       {dismissModalOpen && (

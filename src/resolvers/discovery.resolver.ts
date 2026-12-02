@@ -12,6 +12,7 @@ import { createHash, randomUUID } from 'crypto';
 import { Queue } from '@forge/events';
 import { DiscoveryStatus } from '../models/enums';
 import * as comparison from '../services/scope-comparison.service';
+import * as intakeRepository from '../db/intake.repository';
 
 function issueReference(payload: any, context: any): string {
   const id = context?.extension?.issue?.id || context?.extension?.issue?.key || payload?.issueId || payload?.issueKey;
@@ -83,7 +84,17 @@ export async function handleRunDiscovery(payload: any, context: any): Promise<an
   if (job.status !== 'completed') return { status: 'PENDING', jobId: job.id };
   const result = JSON.parse(job.result_json || '{}');
   if (result.error) return { status: 'UNKNOWN', stepReached: PipelineStep.INTAKE, reason: result.error, model: '', extraction: null, quoteVerified: false, linkedPageCount: 0, coverageResult: null, changeIntentId: null };
-  return executeBoundedPipeline(issue.id, undefined, context?.cloudId, result);
+  const pipelineResult = await executeBoundedPipeline(issue.id, undefined, context?.cloudId, result);
+  // Completion is only possible after this authorized, issue-context discovery run. Match both
+  // fingerprint and revision so a reordered/newer event cannot be cleared by a stale result.
+  await intakeRepository.completeNeedsReviewAfterDiscovery(
+    issue.id,
+    fingerprint,
+    typeof issue.fields.updated === 'string' ? issue.fields.updated : null,
+    user.accountId,
+    pipelineResult.status === 'UNKNOWN' ? 'checked_unknown' : 'checked',
+  );
+  return pipelineResult;
 }
 
 export async function handleGetChangeIntent(payload: any, _context?: any) {

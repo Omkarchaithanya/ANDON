@@ -88,6 +88,8 @@ export interface ChangeIntent {
   coverageResult?: string | null;
   /** Source document reference. */
   sourceReference: string;
+  /** Effective/due date only when recorded on the source request. */
+  effectiveDate?: string | null;
   /** Span extraction verification state (0 or 1). */
   confidence: number;
   /** ISO timestamp when the candidate was discovered. */
@@ -127,8 +129,12 @@ export interface PipelineTracePayload {
 export interface SourceQuoteData {
   /** The quoted text. */
   text: string;
+  /** Immutable evidence revision ID when this quote is a registered baseline. */
+  evidenceId?: string;
   /** Source document name / reference. */
   sourceRef: string;
+  /** Source identifier returned by the authorized resolver, if available. */
+  sourceId?: string | null;
   /** Version number of the source. */
   version: number | string | null;
   /** ISO timestamp of last check. */
@@ -144,7 +150,11 @@ export interface SourceQuoteData {
  */
 export interface GraphContextData {
   /** Ordered path of nodes from site registry → commissioning record. */
-  path: Array<{ label: string; type: string }>;
+  path: Array<{ label: string; type: string; verified?: boolean }>;
+  /** True only when the server explicitly verified root-to-baseline membership. */
+  verifiedRootToBaseline?: boolean;
+  /** Human-readable registry anchor, when returned by the authorized resolver. */
+  registryLabel?: string;
   /** Owner of the commissioning record. */
   ownerName: string;
   /** Owner e-mail. */
@@ -164,6 +174,17 @@ export interface EvidenceRedline {
   commissionedSource: SourceQuoteData;
   /** Graph provenance context. */
   graphContext: GraphContextData;
+  /** Direct Jira due date only; extracted timing is not treated as a due date. */
+  recordedDueDate?: string | null;
+}
+
+export type HandoffOutcomeStatus = 'not_started' | 'created' | 'replayed' | 'pending' | 'uncertain' | 'failed';
+
+export interface HandoffOutcome {
+  status: HandoffOutcomeStatus;
+  issueKey?: string;
+  readOnly?: boolean;
+  message?: string;
 }
 
 /**
@@ -172,12 +193,16 @@ export interface EvidenceRedline {
 export interface CoverageDetail {
   /** Name of the condition being evaluated. */
   conditionName: string;
+  /** The finding status for this condition; UNKNOWN is not a gap. */
+  status: 'COVERED' | 'GAP' | 'UNKNOWN';
   /** Whether this condition is covered by existing evidence. */
   isCovered: boolean;
   /** The expected / required value. */
   expectedValue: string;
   /** The actual value found in evidence. */
   actualValue: string | null;
+  /** The registered set of accepted values, retaining aliases where supplied. */
+  allowedValues?: string[];
   /** Optional description of alternative evidence. */
   alternativeEvidence?: string;
 }
@@ -196,6 +221,8 @@ export interface ReviewPackage {
   gapExplanation: string;
   /** Evidence source reference. */
   evidenceSourceRef: string;
+  /** Authorized Confluence baseline page identifier, if returned. */
+  sourcePageId?: string | null;
   /** Detailed coverage conditions. */
   coverageDetails: CoverageDetail[];
   /** Reviewer information. */
@@ -208,6 +235,29 @@ export interface ReviewPackage {
   changeIntentId: string;
   /** If a follow-up was created, the Jira issue key. */
   createdIssueKey?: string;
+  /** Jira key of the original request, returned from the authorized source record. */
+  originalRequestKey?: string;
+  /** Due/effective date only when it was actually recorded on the source request. */
+  recordedDueDate?: string | null;
+  /** Current server-recorded handoff outcome. */
+  handoffOutcome: HandoffOutcome;
+  /** Whether the source can support a current decision. */
+  sourceState: 'CURRENT' | 'STALE' | 'UNAVAILABLE';
+  /** Optional server explanation when source verification is stale/unavailable. */
+  sourceStateReason?: string | null;
+  /** Small, source-backed explanation of the decision basis. */
+  decisionBasis: DecisionBasis;
+}
+
+export interface DecisionBasis {
+  /** Reason the stored findings cannot support action, separate from condition names. */
+  integrityIssue?: string;
+  matched: string[];
+  didNotMatch: string[];
+  missing: string[];
+  sourceRevision: string;
+  humanAction: string;
+  notAuthorization: string;
 }
 
 /**

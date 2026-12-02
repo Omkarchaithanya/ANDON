@@ -44,7 +44,6 @@ export async function executeBoundedPipeline(
     if (!extraction.valueQuote || !verifyExactQuote(text, extraction.valueQuote).verified || !extraction.location || !verifyExactQuote(text, extraction.location).verified) {
       throw new Error('The proposed value and location must be grounded in the ticket.');
     }
-    result.quoteVerified = true;
     result.stepReached = PipelineStep.CONTEXT;
     const config = await getValidatedConfig();
     // Independent current-user reads overlap; both must succeed before proceeding.
@@ -72,6 +71,7 @@ export async function executeBoundedPipeline(
     const condition = scope.conditions?.find(c => c.attribute_name === extraction.attribute);
     const provenance = (evidence.metadata?.conditions as Array<{ attribute_name: string; quoted_text: string }> | undefined)?.find(c => c.attribute_name === extraction.attribute);
     if (!condition || !provenance?.quoted_text || !verifyExactQuote(baseline.content, provenance.quoted_text).verified) throw new Error('Condition has no verified baseline provenance. Republish the baseline.');
+    result.quoteVerified = true;
     result.stepReached = PipelineStep.COMPARE;
     const coverage = evaluateCoverage({ attribute_name: extraction.attribute, proposed_value: extraction.proposedValue }, scope);
     result.coverageResult = coverage.result;

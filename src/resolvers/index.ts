@@ -5,6 +5,8 @@
 
 import Resolver from '@forge/resolver';
 import { handleRunDiagnostics } from './diagnostics.resolver';
+import { handleGetNeedsReviewInbox } from './intake.resolver';
+import { handleCheckFollowupOutcome, handleGetContinuityHistory } from './handoff.resolver';
 import {
   handleGetDiscoveryContext,
   handleRunDiscovery,
@@ -32,6 +34,11 @@ import {
 
 const resolver = new Resolver();
 resolver.define('runDiagnostics', req => handleRunDiagnostics(req.payload, req.context));
+
+// Permission-filtered incoming work and durable review continuity
+resolver.define('getNeedsReviewInbox', req => handleGetNeedsReviewInbox(req.payload, req.context));
+resolver.define('getContinuityHistory', req => handleGetContinuityHistory(req.payload, req.context));
+resolver.define('checkFollowupOutcome', req => handleCheckFollowupOutcome(req.payload, req.context));
 
 // Discovery
 resolver.define('getDiscoveryContext', async (req) => {
