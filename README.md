@@ -1,5 +1,9 @@
 <div align="center">
 
+<img src="docs/images/andon-banner.jpg" alt="ANDON Shadow Radar — See the unseen. Act before it becomes a problem." width="100%"/>
+
+<br/>
+
 # ANDON Shadow Radar
 
 **Evidence-grounded change review for robotized workplaces, built on Atlassian Forge.**
@@ -178,34 +182,9 @@ The **History**, **Registry** and **Facility overview** (global page) screens tr
 
 ## Architecture
 
-```mermaid
-flowchart LR
-    subgraph Jira
-        I[Facilities request] --> P[ANDON issue panel]
-        G[Global / project page]
-    end
-    subgraph Forge["Forge app"]
-        R[Resolvers] --> Q[(Async queue)]
-        Q --> C[Queue consumer]
-        C --> L[Forge LLM<br/>extraction]
-        C --> V[Quote verifier]
-        C --> S[Scope comparison<br/>set membership]
-        R --> DB[(Forge SQL)]
-        C --> DB
-        T[Triggers and<br/>hourly maintenance] --> DB
-    end
-    subgraph Confluence
-        REG[Site registry]
-        BASE[Commissioning baseline]
-    end
-    TG[Teamwork Graph]
-    P <--> R
-    G <--> R
-    C --> REG
-    C --> BASE
-    C --> TG
-    R -->|confirmed gap| FU[Jira follow-up task]
-```
+<p align="center">
+  <img src="docs/images/architecture-flowchart.svg" alt="ANDON Shadow Radar Architecture Flowchart showing animated data flow between Jira Cloud, the Atlassian Forge Sandbox, Teamwork Graph, and Confluence" width="100%"/>
+</p>
 
 Key design decisions are documented as ADRs in [`docs/adrs`](docs/adrs). They cover storage choice, the idempotency protocol, fail-closed validation, `asUser`/`asApp` isolation, and invocation limits with async queues. See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full system design.
 

@@ -1,0 +1,272 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" width="100%" height="100%" role="img" aria-label="ANDON Shadow Radar Architecture Flowchart">
+  <defs>
+    <!-- Subtle Blueprint Grid -->
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M 24 0 L 0 0 0 24" fill="none" stroke="#1E293B" stroke-width="0.75" opacity="0.55" />
+    </pattern>
+
+    <!-- Soft Glow Filter for Moving Packets -->
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="2.5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <!-- Arrowhead Markers -->
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#60A5FA" />
+    </marker>
+    <marker id="arrow-purple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#A78BFA" />
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#2DD4BF" />
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#FB923C" />
+    </marker>
+    <marker id="arrow-slate" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1.5 L 9 5 L 0 8.5 z" fill="#94A3B8" />
+    </marker>
+
+    <!-- Card Gradients -->
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090D16" />
+      <stop offset="100%" stop-color="#0F172A" />
+    </linearGradient>
+    <linearGradient id="node-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#1E293B" />
+      <stop offset="100%" stop-color="#141E33" />
+    </linearGradient>
+  </defs>
+
+  <style>
+    .title { font: 700 18px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #F8FAFC; letter-spacing: 0.4px; }
+    .subtitle { font: 400 12px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #94A3B8; }
+    .group-label { font: 700 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; letter-spacing: 1.2px; }
+    .node-title { font: 600 12.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #F8FAFC; }
+    .node-sub { font: 400 10.5px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #94A3B8; }
+    .edge-label { font: 600 10px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #FDBA74; }
+    .legend-text { font: 500 11px -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; fill: #CBD5E1; }
+
+    .flow-line {
+      stroke-dasharray: 8 6;
+      animation: flowDash 1.4s linear infinite;
+    }
+    .flow-line-slow {
+      stroke-dasharray: 6 6;
+      animation: flowDash 2.2s linear infinite;
+    }
+    @keyframes flowDash {
+      to {
+        stroke-dashoffset: -28;
+      }
+    }
+  </style>
+
+  <!-- Canvas Background -->
+  <rect width="1120" height="620" rx="14" fill="url(#bg-grad)" />
+  <rect width="1120" height="620" rx="14" fill="url(#grid)" />
+  <rect x="1" y="1" width="1118" height="618" rx="14" fill="none" stroke="#1E293B" stroke-width="2" />
+
+  <!-- Header -->
+  <text x="32" y="36" class="title">ANDON // SYSTEM ARCHITECTURE &amp; DATA FLOW</text>
+  <text x="32" y="55" class="subtitle">Zero-Egress Atlassian Forge Sandbox · Bounded LLM Extraction · Deterministic Set-Membership Comparison</text>
+  <rect x="920" y="24" width="168" height="26" rx="13" fill="#0F172A" stroke="#334155" stroke-width="1" />
+  <circle cx="936" cy="37" r="4" fill="#22C55E">
+    <animate attributeName="opacity" values="1;0.35;1" dur="2s" repeatCount="indefinite" />
+  </circle>
+  <text x="948" y="41" class="legend-text" fill="#E2E8F0">Runs on Atlassian</text>
+
+  <!-- ===================================================================== -->
+  <!-- SUBGRAPH 1: JIRA CLOUD (LEFT)                                         -->
+  <!-- ===================================================================== -->
+  <rect x="30" y="76" width="225" height="476" rx="12" fill="#0F172A" fill-opacity="0.72" stroke="#1D4ED8" stroke-width="1.5" />
+  <text x="46" y="98" class="group-label" fill="#60A5FA">JIRA CLOUD</text>
+
+  <!-- Node: Facilities Request -->
+  <rect x="48" y="118" width="189" height="60" rx="8" fill="url(#node-grad)" stroke="#3B82F6" stroke-width="1.2" />
+  <text x="142.5" y="144" text-anchor="middle" class="node-title">Facilities Request</text>
+  <text x="142.5" y="162" text-anchor="middle" class="node-sub">Jira Issue (ADF Summary)</text>
+
+  <!-- Node: ANDON Issue Panel -->
+  <rect x="48" y="220" width="189" height="66" rx="8" fill="url(#node-grad)" stroke="#60A5FA" stroke-width="1.5" />
+  <text x="142.5" y="247" text-anchor="middle" class="node-title">ANDON Issue Panel</text>
+  <text x="142.5" y="265" text-anchor="middle" class="node-sub">React 18 Custom UI</text>
+
+  <!-- Node: Global / Project Page -->
+  <rect x="48" y="322" width="189" height="60" rx="8" fill="url(#node-grad)" stroke="#3B82F6" stroke-width="1.2" />
+  <text x="142.5" y="348" text-anchor="middle" class="node-title">Global / Project Page</text>
+  <text x="142.5" y="366" text-anchor="middle" class="node-sub">Facility Overview &amp; History</text>
+
+  <!-- Node: Jira Follow-up Task -->
+  <rect x="48" y="456" width="189" height="64" rx="8" fill="url(#node-grad)" stroke="#F97316" stroke-width="1.5" />
+  <text x="142.5" y="483" text-anchor="middle" class="node-title">Jira Follow-up Task</text>
+  <text x="142.5" y="501" text-anchor="middle" class="node-sub">Idempotent Dispatch (SHA-256)</text>
+
+  <!-- ===================================================================== -->
+  <!-- SUBGRAPH 2: ATLASSIAN FORGE APP SANDBOX (CENTER)                      -->
+  <!-- ===================================================================== -->
+  <rect x="295" y="76" width="520" height="476" rx="12" fill="#0F172A" fill-opacity="0.72" stroke="#6366F1" stroke-width="1.5" />
+  <text x="312" y="98" class="group-label" fill="#A5B4FC">ATLASSIAN FORGE SANDBOX</text>
+
+  <!-- Node: Forge Resolvers -->
+  <rect x="315" y="218" width="165" height="72" rx="8" fill="url(#node-grad)" stroke="#60A5FA" stroke-width="1.4" />
+  <text x="397.5" y="247" text-anchor="middle" class="node-title">Forge Resolvers</text>
+  <text x="397.5" y="265" text-anchor="middle" class="node-sub">asUser() · Auth &amp; RPC</text>
+
+  <!-- Node: Triggers & Maintenance -->
+  <rect x="315" y="330" width="165" height="62" rx="8" fill="url(#node-grad)" stroke="#64748B" stroke-width="1.2" />
+  <text x="397.5" y="357" text-anchor="middle" class="node-title">Triggers &amp; Cron</text>
+  <text x="397.5" y="375" text-anchor="middle" class="node-sub">Staleness &amp; Maintenance</text>
+
+  <!-- Node: Forge SQL -->
+  <rect x="315" y="444" width="165" height="76" rx="8" fill="#111C33" stroke="#38BDF8" stroke-width="1.5" />
+  <text x="397.5" y="474" text-anchor="middle" class="node-title">Forge SQL</text>
+  <text x="397.5" y="492" text-anchor="middle" class="node-sub">Registry · Intents · Audits</text>
+  <text x="397.5" y="507" text-anchor="middle" class="node-sub" fill="#38BDF8">Bitemporal Store</text>
+
+  <!-- Node: Async Queue -->
+  <rect x="525" y="118" width="130" height="58" rx="8" fill="url(#node-grad)" stroke="#A78BFA" stroke-width="1.3" />
+  <text x="590" y="143" text-anchor="middle" class="node-title">Async Queue</text>
+  <text x="590" y="161" text-anchor="middle" class="node-sub">andon-events</text>
+
+  <!-- Node: Queue Consumer -->
+  <rect x="675" y="118" width="122" height="58" rx="8" fill="url(#node-grad)" stroke="#A78BFA" stroke-width="1.3" />
+  <text x="736" y="143" text-anchor="middle" class="node-title">Consumer</text>
+  <text x="736" y="161" text-anchor="middle" class="node-sub">Bounded Worker</text>
+
+  <!-- Node: Forge LLM -->
+  <rect x="565" y="218" width="215" height="58" rx="8" fill="url(#node-grad)" stroke="#C084FC" stroke-width="1.4" />
+  <text x="672.5" y="243" text-anchor="middle" class="node-title">Forge LLM Extraction</text>
+  <text x="672.5" y="261" text-anchor="middle" class="node-sub">Read-Only · Zero Write Tools</text>
+
+  <!-- Node: NFKC Quote Verifier -->
+  <rect x="565" y="306" width="215" height="58" rx="8" fill="url(#node-grad)" stroke="#2DD4BF" stroke-width="1.4" />
+  <text x="672.5" y="331" text-anchor="middle" class="node-title">NFKC Quote Verifier</text>
+  <text x="672.5" y="349" text-anchor="middle" class="node-sub">Exact Substring Grounding</text>
+
+  <!-- Node: Scope Comparison -->
+  <rect x="565" y="394" width="215" height="60" rx="8" fill="url(#node-grad)" stroke="#38BDF8" stroke-width="1.4" />
+  <text x="672.5" y="420" text-anchor="middle" class="node-title">Scope Comparison</text>
+  <text x="672.5" y="438" text-anchor="middle" class="node-sub">Deterministic Set Membership</text>
+
+  <!-- Verdict Pill -->
+  <rect x="582" y="468" width="181" height="24" rx="12" fill="#1E293B" stroke="#475569" stroke-width="1" />
+  <text x="672.5" y="484" text-anchor="middle" class="node-sub" fill="#E2E8F0">GAP · COVERED · UNKNOWN</text>
+
+  <!-- ===================================================================== -->
+  <!-- SUBGRAPH 3: CONFLUENCE & TEAMWORK GRAPH (RIGHT)                       -->
+  <!-- ===================================================================== -->
+  <rect x="855" y="76" width="235" height="476" rx="12" fill="#0F172A" fill-opacity="0.72" stroke="#0D9488" stroke-width="1.5" />
+  <text x="872" y="98" class="group-label" fill="#2DD4BF">CONTEXT &amp; BASELINES</text>
+
+  <!-- Node: Teamwork Graph -->
+  <rect x="875" y="132" width="195" height="70" rx="8" fill="url(#node-grad)" stroke="#2DD4BF" stroke-width="1.4" />
+  <text x="972.5" y="162" text-anchor="middle" class="node-title">Teamwork Graph</text>
+  <text x="972.5" y="180" text-anchor="middle" class="node-sub">Issue ↔ Page Link Traversal</text>
+
+  <!-- Node: Confluence Site Registry -->
+  <rect x="875" y="254" width="195" height="70" rx="8" fill="url(#node-grad)" stroke="#2DD4BF" stroke-width="1.4" />
+  <text x="972.5" y="284" text-anchor="middle" class="node-title">Confluence: Site Registry</text>
+  <text x="972.5" y="302" text-anchor="middle" class="node-sub">Zones &amp; Robot Deployments</text>
+
+  <!-- Node: Confluence Commissioning Baseline -->
+  <rect x="875" y="376" width="195" height="74" rx="8" fill="url(#node-grad)" stroke="#2DD4BF" stroke-width="1.4" />
+  <text x="972.5" y="408" text-anchor="middle" class="node-title">Commissioning Baseline</text>
+  <text x="972.5" y="426" text-anchor="middle" class="node-sub">Declared Operating Envelope</text>
+
+  <!-- ===================================================================== -->
+  <!-- ANIMATED DATA FLOW PATHS & MOVING PACKETS                             -->
+  <!-- ===================================================================== -->
+
+  <!-- 1. Facilities Request -> Issue Panel -->
+  <path id="p-req-panel" d="M 142.5 178 L 142.5 214" fill="none" stroke="#60A5FA" stroke-width="2" class="flow-line" marker-end="url(#arrow-blue)" />
+
+  <!-- 2. Issue Panel <-> Forge Resolvers -->
+  <path id="p-panel-res" d="M 237 246 L 309 246" fill="none" stroke="#60A5FA" stroke-width="2" class="flow-line" marker-end="url(#arrow-blue)" />
+  <path id="p-res-panel" d="M 315 262 L 243 262" fill="none" stroke="#60A5FA" stroke-width="2" class="flow-line" marker-end="url(#arrow-blue)" />
+  <circle r="3.5" fill="#93C5FD" filter="url(#glow)">
+    <animateMotion dur="1.8s" repeatCount="indefinite" path="M 237 246 L 309 246" />
+  </circle>
+
+  <!-- 3. Global Page -> Forge Resolvers -->
+  <path id="p-global-res" d="M 237 352 L 274 352 L 274 274 L 309 274" fill="none" stroke="#60A5FA" stroke-width="2" class="flow-line" marker-end="url(#arrow-blue)" />
+
+  <!-- 4. Forge Resolvers -> Async Queue -->
+  <path id="p-res-queue" d="M 397.5 218 L 397.5 147 L 519 147" fill="none" stroke="#A78BFA" stroke-width="2" class="flow-line" marker-end="url(#arrow-purple)" />
+  <circle r="3.5" fill="#C4B5FD" filter="url(#glow)">
+    <animateMotion dur="2.4s" repeatCount="indefinite" path="M 397.5 218 L 397.5 147 L 519 147" />
+  </circle>
+
+  <!-- 5. Async Queue -> Queue Consumer -->
+  <path id="p-queue-cons" d="M 655 147 L 669 147" fill="none" stroke="#A78BFA" stroke-width="2" class="flow-line" marker-end="url(#arrow-purple)" />
+
+  <!-- 6. Queue Consumer -> Forge LLM -->
+  <path id="p-cons-llm" d="M 736 176 L 736 197 L 672.5 197 L 672.5 212" fill="none" stroke="#A78BFA" stroke-width="2" class="flow-line" marker-end="url(#arrow-purple)" />
+
+  <!-- 7. Forge LLM -> NFKC Quote Verifier -->
+  <path id="p-llm-ver" d="M 672.5 276 L 672.5 300" fill="none" stroke="#A78BFA" stroke-width="2" class="flow-line" marker-end="url(#arrow-purple)" />
+
+  <!-- 8. NFKC Quote Verifier -> Scope Comparison -->
+  <path id="p-ver-scope" d="M 672.5 364 L 672.5 388" fill="none" stroke="#2DD4BF" stroke-width="2" class="flow-line" marker-end="url(#arrow-teal)" />
+
+  <!-- Moving packet through vertical pipeline -->
+  <circle r="3.5" fill="#E9D5FF" filter="url(#glow)">
+    <animateMotion dur="3.2s" repeatCount="indefinite" path="M 736 176 L 736 197 L 672.5 197 L 672.5 390" />
+  </circle>
+
+  <!-- 9. Scope Comparison -> Forge SQL -->
+  <path id="p-scope-sql" d="M 565 424 L 522 424 L 522 486 L 486 486" fill="none" stroke="#38BDF8" stroke-width="2" class="flow-line" marker-end="url(#arrow-blue)" />
+  <circle r="3.5" fill="#7DD3FC" filter="url(#glow)">
+    <animateMotion dur="2.2s" repeatCount="indefinite" path="M 565 424 L 522 424 L 522 486 L 486 486" />
+  </circle>
+
+  <!-- 10. Forge Resolvers <-> Forge SQL -->
+  <path id="p-res-sql" d="M 480 270 L 502 270 L 502 466 L 486 466" fill="none" stroke="#60A5FA" stroke-width="1.8" class="flow-line-slow" marker-end="url(#arrow-blue)" />
+
+  <!-- 11. Triggers & Maintenance -> Forge SQL -->
+  <path id="p-trig-sql" d="M 397.5 392 L 397.5 438" fill="none" stroke="#94A3B8" stroke-width="1.8" class="flow-line-slow" marker-end="url(#arrow-slate)" />
+
+  <!-- 12. Forge Resolvers -> Jira Follow-up Task (Confirmed Gap) -->
+  <path id="p-gap-fu" d="M 315 282 L 284 282 L 284 488 L 243 488" fill="none" stroke="#FB923C" stroke-width="2.2" class="flow-line" marker-end="url(#arrow-amber)" />
+  <circle r="4" fill="#FDBA74" filter="url(#glow)">
+    <animateMotion dur="2.8s" repeatCount="indefinite" path="M 315 282 L 284 282 L 284 488 L 243 488" />
+  </circle>
+  <rect x="242" y="422" width="84" height="18" rx="4" fill="#0F172A" stroke="#F97316" stroke-width="0.9" />
+  <text x="284" y="434" text-anchor="middle" class="edge-label">confirmed gap</text>
+
+  <!-- 13. Pipeline -> Teamwork Graph -->
+  <path id="p-pipe-tg" d="M 797 147 L 835 147 L 835 167 L 869 167" fill="none" stroke="#2DD4BF" stroke-width="2" class="flow-line" marker-end="url(#arrow-teal)" />
+  <circle r="3.5" fill="#5EEAD4" filter="url(#glow)">
+    <animateMotion dur="2.1s" repeatCount="indefinite" path="M 797 147 L 835 147 L 835 167 L 869 167" />
+  </circle>
+
+  <!-- 14. Pipeline -> Confluence Site Registry -->
+  <path id="p-pipe-reg" d="M 780 328 L 835 328 L 835 289 L 869 289" fill="none" stroke="#2DD4BF" stroke-width="2" class="flow-line" marker-end="url(#arrow-teal)" />
+
+  <!-- 15. Pipeline -> Confluence Commissioning Baseline -->
+  <path id="p-pipe-base" d="M 780 342 L 835 342 L 835 413 L 869 413" fill="none" stroke="#2DD4BF" stroke-width="2" class="flow-line" marker-end="url(#arrow-teal)" />
+  <circle r="3.5" fill="#5EEAD4" filter="url(#glow)">
+    <animateMotion dur="2.5s" repeatCount="indefinite" path="M 780 342 L 835 342 L 835 413 L 869 413" />
+  </circle>
+
+  <!-- ===================================================================== -->
+  <!-- LEGEND BAR (BOTTOM)                                                   -->
+  <!-- ===================================================================== -->
+  <rect x="30" y="568" width="1060" height="36" rx="8" fill="#0F172A" stroke="#1E293B" stroke-width="1" />
+
+  <line x1="56" y1="586" x2="88" y2="586" stroke="#60A5FA" stroke-width="2.2" class="flow-line" />
+  <text x="98" y="590" class="legend-text">UI &amp; Resolver RPC (@forge/bridge)</text>
+
+  <line x1="322" y1="586" x2="354" y2="586" stroke="#A78BFA" stroke-width="2.2" class="flow-line" />
+  <text x="364" y="590" class="legend-text">Async Queue &amp; Bounded LLM</text>
+
+  <line x1="568" y1="586" x2="600" y2="586" stroke="#2DD4BF" stroke-width="2.2" class="flow-line" />
+  <text x="610" y="590" class="legend-text">Graph &amp; Confluence Grounding</text>
+
+  <line x1="836" y1="586" x2="868" y2="586" stroke="#FB923C" stroke-width="2.2" class="flow-line" />
+  <text x="878" y="590" class="legend-text">Confirmed Gap → Follow-Up</text>
+</svg>
